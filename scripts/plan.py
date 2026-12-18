@@ -128,7 +128,6 @@ def cmd_matrix(pins, wl):
 def cmd_shell(pins, wl, name):
     p = variant_plan(pins, wl, name)
     src = pins["sources"]
-    eff = p["effective_whitelist"]
     comp = p["effective_component_whitelist"]
     values = {
         "VARIANT": p["variant"],

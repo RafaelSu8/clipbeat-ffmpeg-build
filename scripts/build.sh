@@ -50,6 +50,18 @@ done
 export PATH="$TOOLBIN:$PATH"
 
 log() { printf '\n=== [%s] %s ===\n' "$VARIANT" "$*"; }
+
+# Resolve a tool from PATH to an absolute Windows path ending in .exe (for CMake/Ninja).
+winpath_exe() {
+  local p
+  p="$(command -v "$1")" || return 1
+  p="$(cygpath -m "$p")"
+  case "$p" in
+    *.exe|*.cmd|*.bat) ;;
+    *) p="$p.exe" ;;
+  esac
+  printf '%s' "$p"
+}
 fail_log() {
   echo "---- tail of $1 ----" >&2
   tail -n "${2:-80}" "$1" >&2 || true
@@ -146,13 +158,14 @@ cp "$PREFIX/lib/pkgconfig/x264.pc" "$DIST/pkgconfig/x264.pc"
 if [ "$WITH_QSV" = "1" ]; then
   log "libvpl $LIBVPL_VERSION ($LIBVPL_COMMIT)"
   mkdir -p "$SRC/libvpl/build"
-  VPL_CC="$(cygpath -m "$(command -v x86_64-w64-mingw32-gcc || command -v gcc)")"
-  VPL_CXX="$(cygpath -m "$(command -v x86_64-w64-mingw32-g++ || command -v g++)")"
-  VPL_AR="$(cygpath -m "$(command -v x86_64-w64-mingw32-ar || command -v ar)")"
-  VPL_RANLIB="$(cygpath -m "$(command -v x86_64-w64-mingw32-ranlib || command -v ranlib)")"
-  VPL_RC="$(command -v x86_64-w64-mingw32-windres || command -v windres || true)"
-  VPL_RC_WIN=""
-  if [ -n "$VPL_RC" ]; then VPL_RC_WIN="$(cygpath -m "$VPL_RC")"; fi
+  # Use the real (unprefixed) MSYS2 mingw-w64 binaries: CMake/Ninja invoke the
+  # archiver through cmd.exe, which cannot run the bash wrapper scripts above.
+  VPL_CC="$(winpath_exe gcc)"
+  VPL_CXX="$(winpath_exe g++)"
+  VPL_AR="$(winpath_exe ar)"
+  VPL_RANLIB="$(winpath_exe ranlib)"
+  VPL_RC="$(winpath_exe windres 2>/dev/null || true)"
+  VPL_RC_WIN="$VPL_RC"
   VPL_CMAKE=(
     -GNinja
     -DCMAKE_BUILD_TYPE=Release

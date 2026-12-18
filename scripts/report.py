@@ -89,6 +89,7 @@ def make_zip(zip_path: Path, entries: dict):
             if isinstance(path_or_bytes, (bytes, bytearray)):
                 data = bytes(path_or_bytes)
                 zi = zipfile.ZipInfo(arcname)
+                zi.compress_type = zipfile.ZIP_DEFLATED
                 zi.external_attr = (mode & 0xFFFF) << 16
                 zf.writestr(zi, data)
             else:
