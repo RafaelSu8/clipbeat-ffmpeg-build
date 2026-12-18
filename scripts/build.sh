@@ -355,7 +355,7 @@ fi
   echo "cmake=$(cmake --version | head -1 | tr -d '\r')"
   echo "ninja=$(ninja --version | tr -d '\r')"
   echo "pkgconf=$("$PKG_CONFIG_BIN" --version | tr -d '\r')"
-  echo "msys2_pacman=$(pacman --version | head -1 | tr -d '\r')"
+  echo "msys2_pacman=$(pacman --version 2>&1 | grep -m1 -E 'Pacman v' | tr -d '\r')"
 } > "$DIST/tool-versions.txt"
 pacman -Q > "$DIST/pacman-packages.txt" 2>/dev/null || true
 

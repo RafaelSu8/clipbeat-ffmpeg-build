@@ -60,8 +60,16 @@ def find_variant_dirs():
         return found
     for sc in ART.rglob("selfcheck.json"):
         d = sc.parent
-        if (d / "ffmpeg.exe").exists():
-            found[d.name] = d
+        if not (d / "ffmpeg.exe").exists():
+            continue
+        variant = None
+        try:
+            variant = json.loads(sc.read_text(encoding="utf-8")).get("variant")
+        except Exception:  # noqa: BLE001
+            variant = None
+        if not variant:
+            variant = d.name[5:] if d.name.startswith("dist-") else d.name
+        found[variant] = d
     return found
 
 
