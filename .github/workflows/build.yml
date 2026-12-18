@@ -1,0 +1,141 @@
+name: ClipBeat FFmpeg build
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: 'Create/update the GitHub Release with built assets'
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+concurrency:
+  group: clipbeat-ffmpeg-build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    name: Plan variants
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      release_tag: ${{ steps.plan.outputs.release_tag }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Emit build matrix from pins.json + whitelist.json
+        id: plan
+        run: python3 scripts/plan.py --matrix >> "$GITHUB_OUTPUT"
+
+  build:
+    name: Build ${{ matrix.variant }} (${{ matrix.role }})
+    needs: plan
+    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up MSYS2 (MINGW64)
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            make
+            python
+            git
+            curl
+            diffutils
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-binutils
+            mingw-w64-x86_64-pkgconf
+            mingw-w64-x86_64-nasm
+            mingw-w64-x86_64-cmake
+            mingw-w64-x86_64-ninja
+
+      - name: Set up runner Python (self-check / report scripts)
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Build (MSYS2 MINGW64)
+        shell: msys2 {0}
+        env:
+          VARIANT: ${{ matrix.variant }}
+        run: bash scripts/build.sh
+
+      - name: Self-check
+        if: ${{ success() }}
+        env:
+          VARIANT: ${{ matrix.variant }}
+        run: python scripts/selfcheck.py --variant $env:VARIANT
+
+      - name: Upload variant artifacts
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: dist-${{ matrix.variant }}
+          path: dist/${{ matrix.variant }}
+          if-no-files-found: warn
+
+  report:
+    name: Aggregate, publish release
+    needs: [plan, build]
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Download variant artifacts
+        uses: actions/download-artifact@v8
+        with:
+          pattern: dist-*
+          path: artifacts
+
+      - name: Aggregate reports and package release assets
+        env:
+          RELEASE_TAG: ${{ needs.plan.outputs.release_tag }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_SHA: ${{ github.sha }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_SERVER_URL: ${{ github.server_url }}
+        run: python3 scripts/report.py
+
+      - name: Upload release assets artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-assets
+          path: |
+            release-assets/*
+            release-meta/*
+
+      - name: Publish GitHub Release
+        if: ${{ github.event_name == 'push' || inputs.publish_release != false }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ needs.plan.outputs.release_tag }}
+        run: |
+          set -euo pipefail
+          TITLE="$(cat release-meta/release-title.txt)"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" release-assets/* --clobber
+            gh release edit "$TAG" --title "$TITLE" --notes-file release-assets/RELEASE-NOTES.md
+          else
+            gh release create "$TAG" release-assets/* --target "$GITHUB_SHA" --title "$TITLE" --notes-file release-assets/RELEASE-NOTES.md
+          fi
+
+      - name: Job summary
+        if: always()
+        run: cat release-meta/SUMMARY.md >> "$GITHUB_STEP_SUMMARY" || true

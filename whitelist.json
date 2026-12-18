@@ -1,0 +1,135 @@
+{
+  "schema": 1,
+  "description": "Component whitelist for the ClipBeat trimmed FFmpeg build. 'brief_whitelist' is transcribed verbatim from recorder-perf3-t3a-brief.md (T3-A). 'additions' lists every component enabled beyond that list, with the reason it is required. 'transitive_expected' lists components that configure selects implicitly (they cannot be turned off without patching upstream configure) and therefore show up in the self-check diff.",
+  "brief_whitelist": {
+    "indev": ["lavfi", "gdigrab"],
+    "filter": ["ddagrab", "hwdownload", "format", "scale", "fps", "aresample", "color", "buffersrc", "buffersink", "abuffersrc", "abuffersink", "null", "anull", "testsrc2", "sine", "pan"],
+    "encoder": ["h264_nvenc", "hevc_nvenc", "av1_nvenc", "h264_amf", "hevc_amf", "av1_amf", "h264_qsv", "hevc_qsv", "av1_qsv", "libx264", "aac"],
+    "decoder": ["wrapped_avframe", "pcm_s16le", "rawvideo", "bmp", "aac", "h264", "hevc", "av1"],
+    "demuxer": ["s16le", "mpegts", "concat", "mov"],
+    "muxer": ["mpegts", "segment", "mp4", "null"],
+    "protocol": ["file", "pipe"],
+    "parser": ["h264", "hevc", "av1", "aac"],
+    "bsf": ["aac_adtstoasc", "extract_extradata", "null"],
+    "hwaccel": ["d3d11va"],
+    "feature": ["d3d11va", "ffnvcodec", "zlib", "swscale", "swresample"]
+  },
+  "brief_vendor_scoped": {
+    "amf": {"encoder": ["h264_amf", "hevc_amf", "av1_amf"]},
+    "qsv": {"encoder": ["h264_qsv", "hevc_qsv", "av1_qsv"]}
+  },
+  "filter_aliases": {
+    "buffersrc": "buffer",
+    "abuffersrc": "abuffer"
+  },
+  "filter_alias_note": "The brief uses the common names buffersrc/abuffersrc. FFmpeg's actual filter names are buffer, abuffer, buffersink and abuffersink (libavfilter/buffersrc.c, buffersink.c). The alias map is applied before diffing.",
+  "additions": [
+    {
+      "category": "filter",
+      "name": "setparams",
+      "when": "always",
+      "reason": "Production hard dependency omitted from the brief list: build_video_filter() always appends setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv (screen-recorder src/screen_recorder/core/ffmpeg_builder.py:89-90,684). Without it every non-zero-copy recording path (Tier2 hwdownload / Tier3 gdigrab / libx264) fails with 'No such filter: setparams'."
+    },
+    {
+      "category": "encoder",
+      "name": "wrapped_avframe",
+      "when": "always",
+      "reason": "libavformat/nullenc.c:34 sets AV_CODEC_ID_WRAPPED_AVFRAME as the null muxer default video codec, so `ffmpeg -f lavfi ... -f null -` without an explicit -c:v requires the wrapped_avframe encoder. It shares wrapped_avframe.o with the whitelisted wrapped_avframe decoder, so incremental code size is zero."
+    },
+    {
+      "category": "filter",
+      "name": "hwupload",
+      "when": "amf_qsv",
+      "reason": "Named in the brief's AMF/QSV reservation list. Generic filter that uploads system-memory frames to a hardware frames context (QSV/AMF) so vpp_qsv/vpp_amf can run on the GPU."
+    },
+    {
+      "category": "filter",
+      "name": "hwmap",
+      "when": "amf_qsv",
+      "reason": "QSV zero-copy path documented in EVAL.md line 67: hwmap=derive_device=qsv,vpp_qsv=format=nv12. Maps D3D11 ddagrab frames onto another hardware device (QSV) without a CPU round-trip."
+    },
+    {
+      "category": "filter",
+      "name": "vpp_amf",
+      "when": "amf",
+      "reason": "AMF VPP filter (libavfilter/vf_vpp_amf.c, deps amf) for on-GPU scaling/format conversion in the AMF encode path; AMF counterpart of vpp_qsv."
+    },
+    {
+      "category": "filter",
+      "name": "vpp_qsv",
+      "when": "qsv",
+      "reason": "Named in the brief's AMF/QSV reservation list. QSV VPP filter for on-GPU scale/format/rate conversion; deps libmfx (provided by --enable-libvpl) and selects qsvvpp."
+    },
+    {
+      "category": "filter",
+      "name": "scale_qsv",
+      "when": "qsv",
+      "reason": "Named in the brief's AMF/QSV reservation list. QSV scaler wrapper; same libavfilter/vf_vpp_qsv.o object as vpp_qsv, zero extra object size."
+    },
+    {
+      "category": "filter",
+      "name": "deinterlace_qsv",
+      "when": "qsv",
+      "reason": "QSV deinterlacer; shares libavfilter/vf_vpp_qsv.o with vpp_qsv/scale_qsv (zero extra object size), completes the QSV VPP filter family reserved in the brief."
+    }
+  ],
+  "transitive_expected": {
+    "filter": {
+      "aformat": "configure ffmpeg_select (ffmpeg program always enables aformat_filter)",
+      "atrim": "configure ffmpeg_select",
+      "crop": "configure ffmpeg_select",
+      "hflip": "configure ffmpeg_select",
+      "rotate": "configure ffmpeg_select",
+      "transpose": "configure ffmpeg_select",
+      "trim": "configure ffmpeg_select",
+      "vflip": "configure ffmpeg_select"
+    },
+    "muxer": {
+      "mov": "mp4_muxer_select=\"mov_muxer\" (configure)",
+      "adts": "mpegts_muxer_select=\"adts_muxer\" (configure)",
+      "latm": "mpegts_muxer_select=\"latm_muxer\" (configure)"
+    },
+    "parser": {
+      "ac3": "mpegts_muxer_select / mov_muxer_select = \"ac3_parser\" (configure)"
+    },
+    "bsf": {
+      "h264_mp4toannexb": "mpegts_muxer_select (configure)",
+      "hevc_mp4toannexb": "mpegts_muxer_select (configure)",
+      "vvc_mp4toannexb": "mpegts_muxer_select (configure)",
+      "vp9_superframe": "mov_muxer_select (configure)"
+    },
+    "hwaccel": {
+      "cuda": "configure line 7884: enabled ffnvcodec && enable cuda"
+    }
+  },
+  "forbidden_features": ["version3", "nonfree"],
+  "feature_assertions": {
+    "always": ["gpl", "libx264", "d3d11va", "ffnvcodec", "nvenc", "zlib", "swscale", "swresample", "w32threads"],
+    "amf": ["amf"],
+    "qsv": ["libvpl", "libmfx", "qsv"],
+    "not_amf": ["amf"],
+    "not_qsv": ["libvpl", "libmfx", "qsv"]
+  },
+  "excluded_on_purpose": [
+    {
+      "name": "scale_d3d11",
+      "reason": "Not in the brief whitelist and not used by ClipBeat; EVAL.md line 53 reports scale_d3d11 fails with E_INVALIDARG on the tested RTX 4070 Ti SUPER under FFmpeg 9.0.x, so it is intentionally excluded."
+    },
+    {
+      "name": "crop / aformat",
+      "reason": "Audited: not used by current production commands (crop only appears in comments; the D3D11 path crops via ddagrab offset_x/offset_y/video_size). They still appear in the diff because the ffmpeg program selects them unconditionally (ffmpeg_select)."
+    },
+    {
+      "name": "sr_amf / frc_amf / amf_capture",
+      "reason": "AMF super-resolution / frame-rate-conversion / AMF capture source are not part of the ClipBeat capture/encode pipeline; only vpp_amf is reserved."
+    },
+    {
+      "name": "overlay_qsv / hstack_qsv / vstack_qsv / xstack_qsv",
+      "reason": "QSV compositing/stacking filters are not used by the capture/encode pipeline; reserved QSV filters are hwupload, hwmap, vpp_qsv, scale_qsv and deinterlace_qsv."
+    },
+    {
+      "name": "hwupload_cuda / scale_cuda / hwdownload_cuda etc.",
+      "reason": "NVENC zero-copy path consumes D3D11 frames directly from ddagrab; no CUDA filters are needed and none are whitelisted."
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+work/
+dist/
+artifacts/
+release-assets/
+release-meta/
+__pycache__/
+*.pyc

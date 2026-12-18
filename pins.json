@@ -1,0 +1,148 @@
+{
+  "schema": 1,
+  "project": "clipbeat-ffmpeg-build",
+  "description": "Trimmed, statically linked Windows x64 FFmpeg build for ClipBeat (影脉 ClipBeat screen recorder), built by GitHub Actions. All upstream sources are pinned to exact commits/tags; no floating refs.",
+  "upstream_reference": {
+    "note": "BtbN/FFmpeg-Builds now redirects to FFmpeg-Builds/FFmpeg-Builds. Dependency commit pins (x264, libvpl, AMF, zlib) were taken from this exact commit of the upstream build scripts; this repository is a standalone minimal build harness, not a fork.",
+    "repo": "FFmpeg-Builds/FFmpeg-Builds",
+    "commit": "0b392d468c422feddf541738819e53fcc5a857c4",
+    "commit_date": "2026-12-14T22:44:16Z",
+    "commit_subject": "Kvazaar fixed 32bit support"
+  },
+  "release": {
+    "tag": "v9.0.3-clipbeat.1",
+    "name": "ClipBeat FFmpeg 9.0.3 trimmed build (T3-A)"
+  },
+  "sources": {
+    "ffmpeg": {
+      "name": "FFmpeg",
+      "tag": "n9.0.3",
+      "tag_object": "a700dd0ffdf2a447559232e97e35043f379bb40a",
+      "commit": "76c070aa057b590b75343e848f8b98b03c496572",
+      "commit_date": "2026-11-27T03:30:40+01:00",
+      "branch": "release/9.0",
+      "url": "https://github.com/FFmpeg/FFmpeg/archive/76c070aa057b590b75343e848f8b98b03c496572.tar.gz",
+      "canonical": "https://github.com/FFmpeg/FFmpeg.git",
+      "sha256": "65f6c555fca9cb5276e0d6775272b98678959786769d7cd1b151709d14aa685f",
+      "size": 17390492,
+      "license": "GPL-2.0-or-later (configured with --enable-gpl and --enable-libx264, without --enable-version3)"
+    },
+    "x264": {
+      "name": "x264",
+      "commit": "0480cb05fa188d37ae87e8f4fd8f1aea3711f7ee",
+      "commit_date": "2025-09-10T01:40:56Z",
+      "url": "https://github.com/mirror/x264/archive/0480cb05fa188d37ae87e8f4fd8f1aea3711f7ee.tar.gz",
+      "canonical": "https://code.videolan.org/videolan/x264.git",
+      "mirror_note": "code.videolan.org archive downloads are protected by an anti-bot HTML challenge; the official GitHub mirror (mirror/x264) is used with the identical commit SHA.",
+      "sha256": "d0967a1348c85dfde363bb52610403be898171493100561efa0dd05d5fd1ae50",
+      "size": 1040667,
+      "license": "GPL-2.0-or-later"
+    },
+    "nv_codec_headers_main": {
+      "name": "nv-codec-headers (mainline, SDK 13.0)",
+      "tag": "n13.0.19.1",
+      "tag_object": "ee1c8a8cdb05f733ca661c30fd50c74f94ad6937",
+      "commit": "88fee5c37318c991a8762d423530f91681e32e3a",
+      "commit_date": "2026-07-15T01:22:23+02:00",
+      "url": "https://github.com/FFmpeg/nv-codec-headers/archive/88fee5c37318c991a8762d423530f91681e32e3a.tar.gz",
+      "canonical": "https://github.com/FFmpeg/nv-codec-headers.git",
+      "sha256": "a5f838f82e6208505102c2ce257673288846b18092f1f66368340b1338cd93f4",
+      "size": 84045,
+      "sdk": "13.0.19",
+      "ffnvcodec_pc_version": "13.0.19.1.2",
+      "nvenc_api": "13.0",
+      "driver_floor_windows": "570.0",
+      "license": "MIT"
+    },
+    "nv_codec_headers_exp": {
+      "name": "nv-codec-headers (experiment, SDK 12.2)",
+      "tag": "n12.2.72.0",
+      "tag_object": "157becbf51c8b813425572b75c06c370bd43d8fd",
+      "commit": "c69278340ab1d5559c7d7bf0edf615dc33ddbba7",
+      "commit_date": "2024-03-31T18:19:57+02:00",
+      "url": "https://github.com/FFmpeg/nv-codec-headers/archive/c69278340ab1d5559c7d7bf0edf615dc33ddbba7.tar.gz",
+      "canonical": "https://github.com/FFmpeg/nv-codec-headers.git",
+      "sha256": "0d06ccc7410671e8ea075f29abb7c1f6c793574d8c768dc1bc96b142797b6628",
+      "size": 80959,
+      "sdk": "12.2.72",
+      "ffnvcodec_pc_version": "12.2.72.0",
+      "nvenc_api": "12.2",
+      "driver_floor_windows": "551.76",
+      "license": "MIT"
+    },
+    "libvpl": {
+      "name": "Intel oneVPL dispatcher (libvpl)",
+      "commit": "412c5cffe3022d5ebb8a955c3b30afe7bd2e3929",
+      "commit_date": "2026-11-04T21:47:07Z",
+      "version": "2.17.0",
+      "url": "https://github.com/intel/libvpl/archive/412c5cffe3022d5ebb8a955c3b30afe7bd2e3929.tar.gz",
+      "canonical": "https://github.com/intel/libvpl.git",
+      "sha256": "deb2641c23f4350f8dbe965be6e424e59fa6696c7b5528ceb9d77a29244cccc4",
+      "size": 12977142,
+      "license": "MIT"
+    },
+    "amf_headers": {
+      "name": "AMD AMF headers",
+      "commit": "57ee0cfb0e1a08d9041f77435653794c1b012be0",
+      "commit_date": "2026-10-16T19:22:05Z",
+      "version": "1.5.3.0",
+      "repo": "https://github.com/GPUOpen-LibrariesAndSDKs/AMF.git",
+      "sparse_path": "amf/public/include",
+      "note": "Header-only dependency (AMD AMF runtime amfrt64.dll is loaded dynamically by FFmpeg at runtime). Checked out with git partial clone + sparse checkout because the full AMF archive is ~275 MB.",
+      "license": "MIT"
+    },
+    "zlib": {
+      "name": "zlib",
+      "commit": "99623ef7097352da7993ba614161fd6a311e046e",
+      "commit_date": "2026-11-05T04:32:10Z",
+      "version": "1.4",
+      "url": "https://github.com/madler/zlib/archive/99623ef7097352da7993ba614161fd6a311e046e.tar.gz",
+      "canonical": "https://github.com/madler/zlib.git",
+      "sha256": "f0d590dd90243a12f551ee13359bf6c634249c55b316fa2b7dbecabe7ae9a904",
+      "size": 1569285,
+      "license": "Zlib"
+    }
+  },
+  "variants": {
+    "main13": {
+      "role": "production",
+      "description": "Mainline: nv-codec-headers n13.0.19.1 (NVENC API 13.0, driver floor 570.0), AMF + QSV reserved, libx264 + aac, trimmed whitelist.",
+      "nvenc_source": "nv_codec_headers_main",
+      "extra_version": "clipbeat.t3a.nv13.0",
+      "amf": true,
+      "qsv": true
+    },
+    "exp12": {
+      "role": "experiment-nvenc-12.2",
+      "description": "Same config as main13 but nv-codec-headers n12.2.72.0 (NVENC API 12.2, driver floor 551.76); used for the NVENC parameter-surface diff only, does not block mainline.",
+      "nvenc_source": "nv_codec_headers_exp",
+      "extra_version": "clipbeat.t3a.nv12.2.exp",
+      "amf": true,
+      "qsv": true
+    },
+    "base13": {
+      "role": "size-baseline-no-amf-qsv",
+      "description": "Same as main13 minus AMF and QSV (no amf/libvpl, no AMF/QSV encoders/filters). Baseline for incremental size measurement.",
+      "nvenc_source": "nv_codec_headers_main",
+      "extra_version": "clipbeat.t3a.base.nv13.0",
+      "amf": false,
+      "qsv": false
+    },
+    "amf13": {
+      "role": "size-amf-only",
+      "description": "Same as main13 with AMF enabled and QSV disabled. Used for AMF-only incremental size measurement.",
+      "nvenc_source": "nv_codec_headers_main",
+      "extra_version": "clipbeat.t3a.amf.nv13.0",
+      "amf": true,
+      "qsv": false
+    },
+    "qsv13": {
+      "role": "size-qsv-only",
+      "description": "Same as main13 with QSV enabled and AMF disabled. Used for QSV-only incremental size measurement.",
+      "nvenc_source": "nv_codec_headers_main",
+      "extra_version": "clipbeat.t3a.qsv.nv13.0",
+      "amf": false,
+      "qsv": true
+    }
+  }
+}
