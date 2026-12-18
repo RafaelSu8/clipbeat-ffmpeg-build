@@ -36,7 +36,7 @@ License of the binaries: **GPL version 2 or later** (`--enable-gpl --enable-libx
   - note: the brief's `buffersrc`/`abuffersrc` map to FFmpeg filter names `buffer`/`abuffer`
 - **encoder**: `h264_nvenc`, `hevc_nvenc`, `av1_nvenc`, `h264_amf`, `hevc_amf`, `av1_amf`, `h264_qsv`, `hevc_qsv`, `av1_qsv`, `libx264`, `aac`, plus `wrapped_avframe` (null-muxer default video codec; shares `wrapped_avframe.o` with the whitelisted decoder)
 - **decoder**: `wrapped_avframe`, `pcm_s16le`, `rawvideo`, `bmp`, `aac`, `h264`, `hevc`, `av1`
-- **demuxer**: `s16le`, `mpegts`, `concat`, `mov`
+- **demuxer**: `s16le`, `mpegts`, `concat`, `mov` (note: FFmpeg's configure/component name for the raw PCM demuxer is `pcm_s16le`, symbol `ff_pcm_s16le_demuxer`, while its runtime format name is `s16le`; the build enables `pcm_s16le` and the whitelist diff keeps the runtime name `s16le`)
 - **muxer**: `mpegts`, `segment`, `mp4`, `null`
 - **protocol**: `file`, `pipe`
 - **parser**: `h264`, `hevc`, `av1`, `aac`

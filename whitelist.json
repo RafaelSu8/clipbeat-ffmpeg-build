@@ -23,6 +23,10 @@
     "abuffersrc": "abuffer"
   },
   "filter_alias_note": "The brief uses the common names buffersrc/abuffersrc. FFmpeg's actual filter names are buffer, abuffer, buffersink and abuffersink (libavfilter/buffersrc.c, buffersink.c). The alias map is applied before diffing.",
+  "component_aliases": {
+    "demuxer": {"s16le": "pcm_s16le"}
+  },
+  "component_alias_note": "FFmpeg raw PCM demuxers are named pcm_<fmt> in configure/component lists (symbol ff_pcm_s16le_demuxer) but expose the runtime format name s16le (libavformat/pcmdec.c PCMDEF). --enable-demuxer=pcm_s16le is therefore passed, while the whitelist diff keeps the brief's runtime name s16le.",
   "additions": [
     {
       "category": "filter",
@@ -104,12 +108,13 @@
   },
   "forbidden_features": ["version3", "nonfree"],
   "feature_assertions": {
-    "always": ["gpl", "libx264", "d3d11va", "ffnvcodec", "nvenc", "zlib", "swscale", "swresample", "w32threads"],
+    "always": ["gpl", "libx264", "d3d11va", "ffnvcodec", "nvenc", "zlib", "swscale", "swresample"],
     "amf": ["amf"],
     "qsv": ["libvpl", "libmfx", "qsv"],
     "not_amf": ["amf"],
     "not_qsv": ["libvpl", "libmfx", "qsv"]
   },
+  "have_assertions": ["threads", "w32threads"],
   "excluded_on_purpose": [
     {
       "name": "scale_d3d11",

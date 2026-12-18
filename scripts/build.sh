@@ -83,6 +83,10 @@ if [ "$WITH_QSV" = "1" ]; then
 fi
 
 extract "$SRC/ffmpeg.tar.gz" "$SRC/ffmpeg"
+# The extracted source lives inside the build-harness git worktree; without this
+# VERSION file ffbuild/version.sh would run `git describe` and pick up the
+# harness commit instead of the pinned FFmpeg release version.
+printf '%s\n' "${FFMPEG_TAG#n}" > "$SRC/ffmpeg/VERSION"
 extract "$SRC/nvcodec.tar.gz" "$SRC/nvcodec"
 extract "$SRC/x264.tar.gz" "$SRC/x264"
 extract "$SRC/zlib.tar.gz" "$SRC/zlib"
@@ -142,27 +146,34 @@ cp "$PREFIX/lib/pkgconfig/x264.pc" "$DIST/pkgconfig/x264.pc"
 if [ "$WITH_QSV" = "1" ]; then
   log "libvpl $LIBVPL_VERSION ($LIBVPL_COMMIT)"
   mkdir -p "$SRC/libvpl/build"
-  ( cd "$SRC/libvpl/build" && \
-    cmake -GNinja \
-      -DCMAKE_BUILD_TYPE=Release \
-      -DCMAKE_C_COMPILER=x86_64-w64-mingw32-gcc \
-      -DCMAKE_CXX_COMPILER=x86_64-w64-mingw32-g++ \
-      -DCMAKE_RC_COMPILER=x86_64-w64-mingw32-windres \
-      -DCMAKE_AR=x86_64-w64-mingw32-ar \
-      -DCMAKE_RANLIB=x86_64-w64-mingw32-ranlib \
-      -DCMAKE_INSTALL_PREFIX="$PREFIX_WIN" \
-      -DCMAKE_INSTALL_BINDIR=bin \
-      -DCMAKE_INSTALL_LIBDIR=lib \
-      -DCMAKE_INSTALL_INCLUDEDIR=include \
-      -DBUILD_SHARED_LIBS=OFF \
-      -DBUILD_TESTS=OFF \
-      -DBUILD_EXAMPLES=OFF \
-      -DBUILD_EXPERIMENTAL=ON \
-      -DINSTALL_DEV=ON \
-      -DINSTALL_LIB=ON \
-      -DINSTALL_EXAMPLES=OFF \
-      .. && \
-    ninja -j"$JOBS" && ninja install ) >"$DIST/log-libvpl.txt" 2>&1 || fail_log "$DIST/log-libvpl.txt" 120
+  VPL_CC="$(cygpath -m "$(command -v x86_64-w64-mingw32-gcc || command -v gcc)")"
+  VPL_CXX="$(cygpath -m "$(command -v x86_64-w64-mingw32-g++ || command -v g++)")"
+  VPL_AR="$(cygpath -m "$(command -v x86_64-w64-mingw32-ar || command -v ar)")"
+  VPL_RANLIB="$(cygpath -m "$(command -v x86_64-w64-mingw32-ranlib || command -v ranlib)")"
+  VPL_RC="$(command -v x86_64-w64-mingw32-windres || command -v windres || true)"
+  VPL_RC_WIN=""
+  if [ -n "$VPL_RC" ]; then VPL_RC_WIN="$(cygpath -m "$VPL_RC")"; fi
+  VPL_CMAKE=(
+    -GNinja
+    -DCMAKE_BUILD_TYPE=Release
+    "-DCMAKE_C_COMPILER=$VPL_CC"
+    "-DCMAKE_CXX_COMPILER=$VPL_CXX"
+    "-DCMAKE_AR=$VPL_AR"
+    "-DCMAKE_RANLIB=$VPL_RANLIB"
+    "-DCMAKE_INSTALL_PREFIX=$PREFIX_WIN"
+    -DCMAKE_INSTALL_BINDIR=bin
+    -DCMAKE_INSTALL_LIBDIR=lib
+    -DCMAKE_INSTALL_INCLUDEDIR=include
+    -DBUILD_SHARED_LIBS=OFF
+    -DBUILD_TESTS=OFF
+    -DBUILD_EXAMPLES=OFF
+    -DBUILD_EXPERIMENTAL=ON
+    -DINSTALL_DEV=ON
+    -DINSTALL_LIB=ON
+    -DINSTALL_EXAMPLES=OFF
+  )
+  if [ -n "$VPL_RC_WIN" ]; then VPL_CMAKE+=("-DCMAKE_RC_COMPILER=$VPL_RC_WIN"); fi
+  ( cd "$SRC/libvpl/build" && cmake "${VPL_CMAKE[@]}" .. && ninja -j"$JOBS" && ninja install ) >"$DIST/log-libvpl.txt" 2>&1 || fail_log "$DIST/log-libvpl.txt" 120
 
   VPL_PC="$PREFIX/lib/pkgconfig/vpl.pc"
   if [ ! -f "$VPL_PC" ]; then

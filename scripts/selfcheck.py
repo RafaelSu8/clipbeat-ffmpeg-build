@@ -233,11 +233,17 @@ def parse_generated(dist: Path):
 
     res["parser"] = one("parser_list.c", "parser")
     res["bsf"] = one("bsf_list.c", "bsf")
-    res["demuxer"] = one("demuxer_list.c", "demuxer")
-    res["muxer"] = one("muxer_list.c", "muxer")
+    res["demuxer"] = {strip_pcm(n) for n in one("demuxer_list.c", "demuxer")}
+    res["muxer"] = {strip_pcm(n) for n in one("muxer_list.c", "muxer")}
     res["indev"] = one("indev_list.c", "demuxer")
     res["protocol"] = one("protocol_list.c", "protocol")
     return res
+
+
+def strip_pcm(name: str) -> str:
+    # Raw PCM demuxers/muxers use symbols ff_pcm_<fmt>_{demuxer,muxer} but expose
+    # the runtime format name <fmt> (e.g. s16le); see libavformat/pcmdec.c PCMDEF.
+    return name[4:] if name.startswith("pcm_") else name
 
 
 def parse_config_defines(dist: Path) -> dict:
@@ -247,9 +253,14 @@ def parse_config_defines(dist: Path) -> dict:
         if not p.exists():
             continue
         for line in p.read_text(encoding="utf-8", errors="replace").splitlines():
-            m = re.match(r"^#define\s+CONFIG_([A-Za-z0-9_]+)\s+(\S+)", line.strip())
+            s = line.strip()
+            m = re.match(r"^#define\s+CONFIG_([A-Za-z0-9_]+)\s+(\S+)", s)
             if m:
                 defines[m.group(1).lower()] = m.group(2)
+                continue
+            m = re.match(r"^#define\s+HAVE_([A-Za-z0-9_]+)\s+(\S+)", s)
+            if m:
+                defines["have_" + m.group(1).lower()] = m.group(2)
     return defines
 
 
@@ -332,7 +343,17 @@ def main():
     rc, out, err = run([ffmpeg, "-hide_banner", "-buildconf"])
     buildconf = out + err
     (dist / "buildconf.txt").write_text(buildconf, encoding="utf-8")
-    tokens = [ln.strip() for ln in buildconf.splitlines() if ln.strip() and not ln.strip().startswith("configuration:")]
+    tokens = []
+    for ln in buildconf.splitlines():
+        s = ln.strip()
+        if not s or s.startswith("configuration:"):
+            continue
+        if "=" in s:
+            opt, val = s.split("=", 1)
+            if len(val) >= 2 and val[0] == "'" and val[-1] == "'":
+                val = val[1:-1]
+            s = opt + "=" + val
+        tokens.append(s)
     tok_set = set(tokens)
     required_flags = [
         "--enable-gpl", "--enable-libx264", "--disable-everything", "--disable-autodetect",
@@ -365,7 +386,7 @@ def main():
                      ("demuxer", "demuxer"), ("muxer", "muxer"), ("protocol", "protocol"),
                      ("parser", "parser"), ("bsf", "bsf")):
         got = enable_list_from_buildconf(opt)
-        want = set(eff[cat])
+        want = set(vp["effective_component_whitelist"][cat])
         chk.add(got == want, f"buildconf.{opt}_list_matches_whitelist",
                 f"missing={sorted(want - got)} extra={sorted(got - want)}")
 
@@ -396,9 +417,12 @@ def main():
     chk.add(not report["unknown_filter_symbols"], "generated.unknown_filter_symbols",
             str(report["unknown_filter_symbols"]))
 
-    # runtime vs configure-generated cross-check
+    # runtime vs configure-generated cross-check.
+    # `ffmpeg -demuxers` also lists input devices (indev_list), so subtract those.
     for cat in ("encoder", "decoder", "filter", "demuxer", "muxer", "protocol", "bsf"):
         a, b = runtime[cat], generated[cat]
+        if cat == "demuxer":
+            a = a - generated["indev"]
         chk.add(a == b, f"crosscheck.runtime_vs_generated.{cat}",
                 f"only_runtime={sorted(a - b)} only_generated={sorted(b - a)}")
 
@@ -488,6 +512,11 @@ def main():
         bad = defines.get(f) == "1"
         feat_results["forbidden"][f] = defines.get(f)
         chk.add(not bad, f"feature.forbidden.{f}", f"CONFIG_{f.upper()} must not be 1")
+    feat_results["have"] = {}
+    for h in wl.get("have_assertions", []):
+        val = defines.get("have_" + h)
+        feat_results["have"][h] = val
+        chk.add(val == "1", f"have.{h}", f"HAVE_{h.upper()}={val}")
     report["features"] = feat_results
 
     # ---------------------------------------------------------- DLLs + strip

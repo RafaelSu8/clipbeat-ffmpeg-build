@@ -63,6 +63,21 @@ def effective_whitelist(wl, amf, qsv):
     return eff
 
 
+def effective_component_whitelist(wl, eff):
+    """Map runtime names (whitelist diff names) to configure component names."""
+    aliases = wl.get("component_aliases", {})
+    comp = {}
+    for cat, names in eff.items():
+        amap = aliases.get(cat, {})
+        out = []
+        for n in names:
+            m = amap.get(n, n)
+            if m not in out:
+                out.append(m)
+        comp[cat] = out
+    return comp
+
+
 def variant_plan(pins, wl, name):
     if name not in pins["variants"]:
         raise SystemExit(f"unknown variant {name!r}; known: {', '.join(pins['variants'])}")
@@ -72,6 +87,7 @@ def variant_plan(pins, wl, name):
     amf = bool(v["amf"])
     qsv = bool(v["qsv"])
     eff = effective_whitelist(wl, amf, qsv)
+    comp_eff = effective_component_whitelist(wl, eff)
     return {
         "variant": name,
         "role": v["role"],
@@ -88,6 +104,7 @@ def variant_plan(pins, wl, name):
         "nvenc_api": nv["nvenc_api"],
         "driver_floor": nv["driver_floor_windows"],
         "effective_whitelist": eff,
+        "effective_component_whitelist": comp_eff,
     }
 
 
@@ -112,6 +129,7 @@ def cmd_shell(pins, wl, name):
     p = variant_plan(pins, wl, name)
     src = pins["sources"]
     eff = p["effective_whitelist"]
+    comp = p["effective_component_whitelist"]
     values = {
         "VARIANT": p["variant"],
         "ROLE": p["role"],
@@ -143,15 +161,15 @@ def cmd_shell(pins, wl, name):
         "LIBVPL_VERSION": src["libvpl"]["version"],
         "LIBVPL_URL": src["libvpl"]["url"],
         "LIBVPL_SHA256": src["libvpl"]["sha256"],
-        "ENABLE_INDEVS": ",".join(eff["indev"]),
-        "ENABLE_FILTERS": ",".join(eff["filter"]),
-        "ENABLE_ENCODERS": ",".join(eff["encoder"]),
-        "ENABLE_DECODERS": ",".join(eff["decoder"]),
-        "ENABLE_DEMUXERS": ",".join(eff["demuxer"]),
-        "ENABLE_MUXERS": ",".join(eff["muxer"]),
-        "ENABLE_PROTOCOLS": ",".join(eff["protocol"]),
-        "ENABLE_PARSERS": ",".join(eff["parser"]),
-        "ENABLE_BSFS": ",".join(eff["bsf"]),
+        "ENABLE_INDEVS": ",".join(comp["indev"]),
+        "ENABLE_FILTERS": ",".join(comp["filter"]),
+        "ENABLE_ENCODERS": ",".join(comp["encoder"]),
+        "ENABLE_DECODERS": ",".join(comp["decoder"]),
+        "ENABLE_DEMUXERS": ",".join(comp["demuxer"]),
+        "ENABLE_MUXERS": ",".join(comp["muxer"]),
+        "ENABLE_PROTOCOLS": ",".join(comp["protocol"]),
+        "ENABLE_PARSERS": ",".join(comp["parser"]),
+        "ENABLE_BSFS": ",".join(comp["bsf"]),
     }
     for k, v in values.items():
         print(f"{k}={shlex.quote(str(v))}")
