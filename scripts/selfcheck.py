@@ -426,6 +426,19 @@ def main():
         chk.add(a == b, f"crosscheck.runtime_vs_generated.{cat}",
                 f"only_runtime={sorted(a - b)} only_generated={sorted(b - a)}")
 
+    # ------------------------------------------ required capabilities (P0-1)
+    req_caps = plan.required_capabilities(wl, vp["amf"], vp["qsv"])
+    cap_results = {}
+    for cat, names in sorted(req_caps.items()):
+        cap_results[cat] = {}
+        for name in names:
+            configured = name in generated[cat]
+            in_runtime = name in runtime[cat]
+            cap_results[cat][name] = {"configured": configured, "runtime": in_runtime}
+            chk.add(configured and in_runtime, f"capability.{cat}.{name}",
+                    f"configured={configured} runtime={in_runtime}")
+    report["required_capabilities"] = cap_results
+
     # ---------------------------------------------------------- whitelist diff
     expected_hwaccel = set(eff.get("hwaccel", []))
     if vp["amf"]:
@@ -780,6 +793,36 @@ def main():
         "-f", "s16le", "-ar", "48000", "-ac", "2", "-i", "pipe:0",
         "-af", "aresample=async=1000:first_pts=0", "-c:a", "aac", "-f", "null", "-",
     ], input_bytes=b"\x00\x00" * (48000 * 2 // 5))
+
+    # png encoder + image2pipe muxer: ClipBeat trim dialog preview frame extraction
+    png_cmd = [
+        ffmpeg, "-hide_banner", "-loglevel", "error",
+        "-f", "lavfi", "-i", "testsrc2=size=64x36:rate=1:duration=1",
+        "-frames:v", "1", "-c:v", "png", "-f", "image2pipe", "pipe:1",
+    ]
+    png_kwargs = {"stdout": subprocess.PIPE, "stderr": subprocess.PIPE, "timeout": 120}
+    if CREATE_NO_WINDOW:
+        png_kwargs["creationflags"] = CREATE_NO_WINDOW
+    try:
+        png_proc = subprocess.run([str(c) for c in png_cmd], **png_kwargs)
+        png_out, png_err, png_rc = png_proc.stdout or b"", png_proc.stderr or b"", png_proc.returncode
+    except subprocess.TimeoutExpired:
+        png_out, png_err, png_rc = b"", b"timeout after 120s", 124
+    except OSError as exc:
+        png_out, png_err, png_rc = b"", f"OSError: {exc}".encode(), 127
+    png_magic = b"\x89PNG\r\n\x1a\n"
+    png_ok = png_rc == 0 and png_out.startswith(png_magic) and len(png_out) > len(png_magic)
+    png_tail = png_err.decode("utf-8", errors="replace")[-300:]
+    smoke_results.append({"name": "png_image2pipe_preview_frame", "ok": png_ok, "rc": png_rc,
+                          "cmd": [str(c) for c in png_cmd], "stdout_bytes": len(png_out),
+                          "png_signature": png_out.startswith(png_magic), "output_tail": png_tail})
+    smoke_lines.append(f"[{'PASS' if png_ok else 'FAIL'}] png_image2pipe_preview_frame rc={png_rc} "
+                       f"stdout_bytes={len(png_out)} png_signature={png_out.startswith(png_magic)}")
+    if not png_ok:
+        smoke_lines.append("  cmd: " + " ".join(str(c) for c in png_cmd))
+        smoke_lines.append("  out: " + png_tail.replace("\n", "\n       "))
+    chk.add(png_ok, "smoke.png_image2pipe_preview_frame",
+            f"rc={png_rc} stdout_bytes={len(png_out)}: {png_tail}")
 
     (dist / "smoke.txt").write_text("\n".join(smoke_lines) + "\n", encoding="utf-8")
     report["smoke"] = smoke_results

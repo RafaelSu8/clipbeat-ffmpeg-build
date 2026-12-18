@@ -41,6 +41,20 @@
       "reason": "libavformat/nullenc.c:34 sets AV_CODEC_ID_WRAPPED_AVFRAME as the null muxer default video codec, so `ffmpeg -f lavfi ... -f null -` without an explicit -c:v requires the wrapped_avframe encoder. It shares wrapped_avframe.o with the whitelisted wrapped_avframe decoder, so incremental code size is zero."
     },
     {
+      "category": "encoder",
+      "name": "png",
+      "when": "always",
+      "required_capability": true,
+      "reason": "ClipBeat trim dialog preview frame extraction (screen-recorder core/trim.py extract_preview_frame) asks the bundled ffmpeg.exe for one raw PNG frame; without the png encoder the production package shows a blank preview when no system ffmpeg is on PATH (FINAL-REVIEW-TRIM.md P0-1). Expected stripped-binary increment < 0.1 MB; exact size measured by CI. The bmp encoder is intentionally not added (minimal increment)."
+    },
+    {
+      "category": "muxer",
+      "name": "image2pipe",
+      "when": "always",
+      "required_capability": true,
+      "reason": "Paired with the png encoder: ClipBeat writes single preview frames to stdout via `-f image2pipe -c:v png pipe:1`. Without the image2pipe muxer that extraction fails and the production package has no fallback (FINAL-REVIEW-TRIM.md P0-1). Expected stripped-binary increment < 0.1 MB; exact size measured by CI."
+    },
+    {
       "category": "filter",
       "name": "hwupload",
       "when": "amf_qsv",

@@ -140,7 +140,7 @@ def deterministic_tar_gz(out_path: Path, entries: list):
 
 
 def load_selfcheck(vdir: Path, variant: str, required: bool = True):
-    """Load selfcheck.json and enforce overall_pass is True (hard failure gate)."""
+    """Load selfcheck.json and enforce overall_pass + required capabilities (hard gates)."""
     p = vdir / "selfcheck.json"
     sc = json.loads(p.read_text(encoding="utf-8"))
     if required and sc.get("overall_pass") is not True:
@@ -148,6 +148,22 @@ def load_selfcheck(vdir: Path, variant: str, required: bool = True):
         raise SystemExit(
             f"selfcheck overall_pass is not True for variant {variant!r} ({p}); failures={failures}"
         )
+    if required:
+        wl = json.loads((ROOT / "whitelist.json").read_text(encoding="utf-8"))
+        got = sc.get("required_capabilities")
+        if not isinstance(got, dict):
+            raise SystemExit(
+                f"selfcheck required_capabilities missing for variant {variant!r} ({p})"
+            )
+        for cat, names in plan.required_capabilities(wl).items():
+            for name in names:
+                rec = (got.get(cat) or {}).get(name)
+                if not (isinstance(rec, dict) and rec.get("configured") is True
+                        and rec.get("runtime") is True):
+                    raise SystemExit(
+                        f"required capability {cat}:{name} missing for variant {variant!r} "
+                        f"({p}); record={rec!r}"
+                    )
     return sc
 
 
@@ -496,6 +512,13 @@ def main():
             else:
                 sc_lines.append(f"- {cat}: whitelist={e['whitelist_count']} actual={e['actual_count']} missing={e['missing']} "
                                 f"extras_expected={sorted(e['extras_expected'])} extras_unexpected={e['extras_unexpected']}")
+        sc_lines.append(f"- required capabilities: "
+                        + ", ".join(f"{cat}:{name}="
+                                    + ("ok" if (isinstance((sc.get('required_capabilities') or {}).get(cat, {}).get(name), dict)
+                                                and sc['required_capabilities'][cat][name].get('configured') is True
+                                                and sc['required_capabilities'][cat][name].get('runtime') is True) else "MISSING")
+                                    for cat, names in sorted(plan.required_capabilities(wl).items())
+                                    for name in names))
         sc_lines.append(f"- dlls ffmpeg.exe: {', '.join(sc.get('dlls', {}).get('ffmpeg.exe', []))}")
         sc_lines.append(f"- dlls ffprobe.exe: {', '.join(sc.get('dlls', {}).get('ffprobe.exe', []))}")
         df = sc.get("driver_floor", {})
@@ -630,6 +653,11 @@ def main():
         ml.append(f"- {codec}: main13 options={s['main13_options']}, exp12 options={s['exp12_options']}, added in 13.0={s['added_in_13_0']}, removed in 13.0={s['removed_in_13_0']}")
     ha = diff_summary["_header_api"]
     ml.append(f"- nvEncodeAPI.h identifiers: added in 13.0={ha['identifiers_added_in_13_0']}, removed in 13.0={ha['identifiers_removed_in_13_0']} (full diff in nvenc-header-api-diff.txt)")
+    ml += ["", "## Required runtime capabilities", ""]
+    for add in wl.get("additions", []):
+        if add.get("required_capability"):
+            ml.append(f"- {add['category']}: `{add['name']}` — {add['reason']}")
+    ml.append("- Expected stripped-binary size increment: < 0.1 MB (measured sizes in size-report.txt; pending CI verification).")
     ml += ["", "## Toolchain (first variant; full list in toolchain-versions.txt / toolchain-packages.txt)", ""]
     for k, val in tool_versions["main13"].items():
         ml.append(f"- {k}: {val}")
@@ -645,6 +673,8 @@ def main():
         "==========================================\n\n"
         "License: GPL version 2 or later (FFmpeg configured with --enable-gpl --enable-libx264, without --enable-version3).\n"
         "See LICENSE.txt (GPLv2) in this archive.\n"
+        "Trim preview capability: bundled ffmpeg.exe includes the png encoder and image2pipe muxer\n"
+        "(ClipBeat trim dialog frame extraction).\n"
         "Third-party licenses: see THIRD-PARTY-LICENSES.txt in this archive "
         "(libvpl MIT, zlib Zlib, nv-codec-headers MIT, AMF MIT).\n\n"
         "Corresponding Source (GPLv2):\n"
@@ -745,6 +775,8 @@ def main():
         "| `build-manifest.json` / `BUILD-MANIFEST.md` / `SOURCE-MANIFEST.json` | — | pinned versions, toolchain, configure args, hashes |",
         "| `size-report.txt` / `nvenc-param-diff.txt` / `selfcheck-report.md` | — | size + incremental AMF/QSV report, NVENC 13.0 vs 12.2 diff, self-check summary |",
         "| `checksums.sha256` | — | SHA256 of all release assets |", "",
+        "Trim preview: bundled ffmpeg.exe includes the png encoder and image2pipe muxer for ClipBeat trim dialog frame extraction "
+        "(expected size increment < 0.1 MB; measured sizes in size-report.txt).", "",
         "## Binaries (stripped, static, zero MinGW runtime DLLs)", "",
         "| variant | ffmpeg.exe | sha256 | ffprobe.exe | sha256 |", "| --- | --- | --- | --- | --- |"]
     for v in pins["variants"]:

@@ -34,14 +34,19 @@ License of the binaries: **GPL version 2 or later** (`--enable-gpl --enable-libx
   - additions (always): `setparams` — production hard dependency: `build_video_filter()` always appends `setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv` (`screen-recorder/src/screen_recorder/core/ffmpeg_builder.py:89-90,684`)
   - additions (AMF/QSV): `hwupload`, `hwmap`, `vpp_amf` (AMF), `vpp_qsv`, `scale_qsv`, `deinterlace_qsv` (QSV)
   - note: the brief's `buffersrc`/`abuffersrc` map to FFmpeg filter names `buffer`/`abuffer`
-- **encoder**: `h264_nvenc`, `hevc_nvenc`, `av1_nvenc`, `h264_amf`, `hevc_amf`, `av1_amf`, `h264_qsv`, `hevc_qsv`, `av1_qsv`, `libx264`, `aac`, plus `wrapped_avframe` (null-muxer default video codec; shares `wrapped_avframe.o` with the whitelisted decoder)
+- **encoder**: `h264_nvenc`, `hevc_nvenc`, `av1_nvenc`, `h264_amf`, `hevc_amf`, `av1_amf`, `h264_qsv`, `hevc_qsv`, `av1_qsv`, `libx264`, `aac`, `png` (trim dialog preview frame extraction), plus `wrapped_avframe` (null-muxer default video codec; shares `wrapped_avframe.o` with the whitelisted decoder)
 - **decoder**: `wrapped_avframe`, `pcm_s16le`, `rawvideo`, `bmp`, `aac`, `h264`, `hevc`, `av1`
 - **demuxer**: `s16le`, `mpegts`, `concat`, `mov` (note: FFmpeg's configure/component name for the raw PCM demuxer is `pcm_s16le`, symbol `ff_pcm_s16le_demuxer`, while its runtime format name is `s16le`; the build enables `pcm_s16le` and the whitelist diff keeps the runtime name `s16le`)
-- **muxer**: `mpegts`, `segment`, `mp4`, `null`
+- **muxer**: `mpegts`, `segment`, `mp4`, `null`, `image2pipe` (pipe raw PNG preview frames for the trim dialog)
 - **protocol**: `file`, `pipe`
 - **parser**: `h264`, `hevc`, `av1`, `aac`
 - **bsf**: `aac_adtstoasc`, `extract_extradata`, `null`
 - **hwaccel / libs**: `d3d11va`, `ffnvcodec`, `zlib`, `swscale`, `swresample` (+ `amf` / `libvpl` when enabled)
+
+### Trim preview additions (v9.0.3-clipbeat.2, P0-1)
+
+- `--enable-encoder=png` and `--enable-muxer=image2pipe` are enabled in `whitelist.json` (`additions` with `required_capability: true`) and flow into FFmpeg configure through `scripts/plan.py`; both are required runtime capabilities for ClipBeat trim dialog frame extraction (`-f image2pipe -c:v png pipe:1`). Missing either capability fails `scripts/selfcheck.py` and blocks `report.py`'s `overall_pass` gate.
+- The `bmp` encoder is intentionally **not** added (minimal increment). `--enable-zlib` was already present, so the expected stripped-binary size increment is **< 0.1 MB** (final size to be measured by CI; see `size-report.txt`).
 
 Components that FFmpeg's configure selects implicitly (`ffmpeg` program filters, `mov`/`adts`/`latm` muxers, `ac3` parser, `*_mp4toannexb`/`vp9_superframe` bsfs, `cuda`) are listed with their origin in `whitelist.json` → `transitive_expected`; anything else unexpected fails the self-check. Intentionally excluded items (`scale_d3d11`, `sr_amf`/`frc_amf`, `overlay_qsv`/stack filters, CUDA filters) are listed under `excluded_on_purpose`.
 
@@ -62,16 +67,16 @@ Components that FFmpeg's configure selects implicitly (`ffmpeg` program filters,
 
 - `ffmpeg -version` contains `9.0.3-<extra_version>`; `-L` shows GPLv2-or-later text; `-buildconf` has the required flags and no `--enable-version3` / `--enable-nonfree`, and its `--enable-*=...` lists equal the whitelist.
 - Runtime lists (`-encoders`, `-decoders`, `-filters`, `-demuxers`, `-muxers`, `-protocols`, `-bsfs`, `-hwaccels`) are cross-checked against the configure-generated lists (`filter_list.c`, `codec_list.c`, `parser_list.c`, `bsf_list.c`, `demuxer_list.c`, `muxer_list.c`, `indev_list.c`, `protocol_list.c`).
-- Whitelist diff: every expected component present; extras must be in `transitive_expected`; unexpected extras fail.
+- Whitelist diff: every expected component present; extras must be in `transitive_expected`; unexpected extras fail. Required capabilities (`required_capability: true` in `whitelist.json`, currently encoder `png` + muxer `image2pipe`) are checked in both the configure-generated and runtime lists and fail the self-check if absent.
 - `config.h` / `config_components.h` feature assertions (`gpl`, `libx264`, `d3d11va`, `ffnvcodec`, `nvenc`, `zlib`, `swscale`, `swresample`, `w32threads`, plus `amf` / `libvpl`+`libmfx`+`qsv` per variant; `version3`/`nonfree` forbidden).
 - `objdump -p` imports: only Windows system DLLs allowed, MinGW runtime DLL patterns (`libgcc*`, `libstdc++*`, `libwinpthread*`, `libssp*`, `msys-*`, …) rejected; no `.debug*` sections (stripped).
 - Driver-floor assertion: header tag/commit/`ffnvcodec.pc` version/`NVENCAPI_MAJOR.MINOR` must match the pin; both binaries must contain the nvenc requirement format string and the exact floor string (`570.0` for 13.0, `551.76` for 12.2) and must not contain the other floor.
 - `-h encoder=<name>` for every whitelisted encoder, `-h filter=<name>` for every whitelisted filter, and `-h encoder=h264_nvenc|hevc_nvenc|av1_nvenc` parameter dumps (`nvenc-params/*.txt`).
-- lavfi smoke tests mirroring the ClipBeat integration-test command shapes: `testsrc2`+`sine`+`pan` graph → `scale`/`format`/`setparams`/`fps` → `libx264` + `aac` + `aresample` → `mpegts`; `segment` muxer; `concat` demuxer `-c copy` → `mp4`; `mpegts` `pipe:0` remux → `mp4`; `color` → `null` (default `wrapped_avframe` encoder); `s16le` pipe → `aac`; `ffprobe -show_format -show_streams -of json` checks. (No GPU is required or used.)
+- lavfi smoke tests mirroring the ClipBeat integration-test command shapes: `testsrc2`+`sine`+`pan` graph → `scale`/`format`/`setparams`/`fps` → `libx264` + `aac` + `aresample` → `mpegts`; `segment` muxer; `concat` demuxer `-c copy` → `mp4`; `mpegts` `pipe:0` remux → `mp4`; `color` → `null` (default `wrapped_avframe` encoder); `s16le` pipe → `aac`; `testsrc2` → `png` encoder → `image2pipe` muxer → `pipe:1` (asserts PNG signature and non-empty stdout); `ffprobe -show_format -show_streams -of json` checks. (No GPU is required or used.)
 
 ## Release assets
 
-Published on the GitHub Release (`v9.0.3-clipbeat.1`):
+Published on the GitHub Release (next release tag `v9.0.3-clipbeat.2`, which adds the `png` + `image2pipe` trim-preview capabilities; the previously published `v9.0.3-clipbeat.1` release and its asset hashes remain unchanged):
 
 - `clipbeat-ffmpeg-9.0.3-win64-nv13.0.zip` — **production package**: `ffmpeg.exe`, `LICENSE.txt` (GPLv2), `README.txt`, `BUILD-MANIFEST.json`. **No `ffprobe.exe`** (production package excludes it).
 - `clipbeat-ffmpeg-9.0.3-win64-nv12.2-experimental.zip` — experimental NVENC 12.2 build (same config, floor 551.76).

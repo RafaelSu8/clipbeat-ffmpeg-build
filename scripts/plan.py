@@ -63,6 +63,21 @@ def effective_whitelist(wl, amf, qsv):
     return eff
 
 
+def required_capabilities(wl, amf=False, qsv=False):
+    """Components flagged required_capability in wl['additions'] grouped by category."""
+    caps = {}
+    for add in wl.get("additions", []):
+        if not add.get("required_capability"):
+            continue
+        if not condition_met(add.get("when", "always"), amf, qsv):
+            continue
+        cat = add["category"]
+        caps.setdefault(cat, [])
+        if add["name"] not in caps[cat]:
+            caps[cat].append(add["name"])
+    return caps
+
+
 def effective_component_whitelist(wl, eff):
     """Map runtime names (whitelist diff names) to configure component names."""
     aliases = wl.get("component_aliases", {})
