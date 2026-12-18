@@ -33,6 +33,22 @@ mkdir -p "$SRC" "$PREFIX" "$DIST/pkgconfig" "$DIST/ffbuild" "$DIST/nvenc-params"
 export PKG_CONFIG_LIBDIR="$PREFIX_WIN/lib/pkgconfig"
 unset PKG_CONFIG_PATH || true
 
+# MSYS2's mingw-w64 binutils does not ship every x86_64-w64-mingw32-* alias
+# (observed: x86_64-w64-mingw32-strings missing, breaking x264's endian test).
+# Add thin wrapper scripts for any missing prefixed tool.
+TOOLBIN="$WORK/toolbin"
+mkdir -p "$TOOLBIN"
+for tool in gcc g++ cpp ar ranlib nm strip strings objdump ld windres dlltool gcc-ar gcc-ranlib gcc-nm; do
+  if ! command -v "x86_64-w64-mingw32-$tool" >/dev/null 2>&1; then
+    target="$(command -v "$tool" 2>/dev/null || true)"
+    if [ -n "$target" ]; then
+      printf '#!/usr/bin/env bash\nexec %q "$@"\n' "$target" > "$TOOLBIN/x86_64-w64-mingw32-$tool"
+      chmod +x "$TOOLBIN/x86_64-w64-mingw32-$tool"
+    fi
+  fi
+done
+export PATH="$TOOLBIN:$PATH"
+
 log() { printf '\n=== [%s] %s ===\n' "$VARIANT" "$*"; }
 fail_log() {
   echo "---- tail of $1 ----" >&2
