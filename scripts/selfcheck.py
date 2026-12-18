@@ -555,8 +555,9 @@ def main():
     # ---------------------------------------------------------- driver floor
     nv = vp["nvenc"]
     floor = nv["driver_floor_windows"]
-    other_floors = sorted({s["driver_floor_windows"] for s in pins["sources"].values()
-                           if isinstance(s, dict) and "driver_floor_windows" in s} - {floor})
+    other_floors = sorted(({s["driver_floor_windows"] for s in pins["sources"].values()
+                            if isinstance(s, dict) and "driver_floor_windows" in s}
+                           | {"610.00", "570.0", "551.76"}) - {floor})
     info = parse_kv(dist / "nvenc-header-check.txt")
     floor_lines = [f"variant={variant}", f"nvenc_tag={nv['tag']}", f"nvenc_commit={nv['commit']}",
                    f"expected_api={nv['nvenc_api']}", f"expected_pc_version={nv['ffnvcodec_pc_version']}",
@@ -679,11 +680,15 @@ def main():
             dur = float(data.get("format", {}).get("duration", 0) or 0)
             chk.add(dur > 0.5, "smoke.ffprobe_ts.duration", f"duration={dur}")
 
+    seg_graph = ("testsrc2=size=320x180:rate=30:duration=1.5[out0];"
+                 "sine=frequency=1000:sample_rate=48000:duration=1.5,pan=stereo|c0=c0|c1=c0[out1]")
     ok_seg, _, _ = smoke("segment_muxer", [
         ffmpeg, "-hide_banner", "-loglevel", "warning", "-y",
-        "-f", "lavfi", "-i", "testsrc2=size=320x180:rate=30:duration=1.5",
+        "-f", "lavfi", "-i", seg_graph,
+        "-map", "0:v", "-map", "0:a",
         "-c:v", "libx264", "-preset", "ultrafast", "-g", "15", "-keyint_min", "15",
         "-sc_threshold", "0", "-pix_fmt", "yuv420p",
+        "-c:a", "aac", "-b:a", "128k",
         "-f", "segment", "-segment_time", "0.5", "-segment_format", "mpegts",
         "-reset_timestamps", "0", "-segment_list", "segments.csv",
         "-segment_list_type", "csv", "seg_%03d.ts",
@@ -701,13 +706,50 @@ def main():
         ok_cat, _, _ = smoke("concat_demuxer_copy_mp4", [
             ffmpeg, "-hide_banner", "-loglevel", "warning", "-y",
             "-f", "concat", "-safe", "0", "-i", "concat.txt",
-            "-c", "copy", "-movflags", "+faststart", "smoke_concat.mp4",
+            "-c", "copy", "-bsf:a", "aac_adtstoasc",
+            "-movflags", "+faststart", "smoke_concat.mp4",
         ])
         if ok_cat:
             data = ffprobe_json("ffprobe_concat_mp4", smoke_dir / "smoke_concat.mp4")
             if data:
                 codecs = {s.get("codec_type"): s.get("codec_name") for s in data.get("streams", [])}
                 chk.add(codecs.get("video") == "h264", "smoke.ffprobe_concat_mp4.video_h264", str(codecs))
+                chk.add(codecs.get("audio") == "aac", "smoke.ffprobe_concat_mp4.audio_aac", str(codecs))
+
+    if smoke_ts.exists():
+        if ffprobe.exists():
+            cmd = [ffprobe, "-v", "error", "-select_streams", "v:0", "-show_frames",
+                   "-read_intervals", "%+#1", "-of", "json", str(smoke_ts)]
+            rc, out, err = run(cmd)
+            ok = rc == 0
+            frames = []
+            if ok:
+                try:
+                    frames = json.loads(out).get("frames", [])
+                except Exception as exc:  # noqa: BLE001
+                    ok = False
+                    err = f"json parse error: {exc}\n{out[:500]}"
+            ok = ok and len(frames) >= 1
+            tail = (out + err)[-800:]
+            smoke_results.append({"name": "ffprobe_show_frames_v_decode", "ok": ok, "rc": rc,
+                                  "cmd": [str(c) for c in cmd], "frames": len(frames),
+                                  "output_tail": tail})
+            smoke_lines.append(f"[{'PASS' if ok else 'FAIL'}] ffprobe_show_frames_v_decode rc={rc} frames={len(frames)}")
+            if not ok:
+                smoke_lines.append("  cmd: " + " ".join(str(c) for c in cmd))
+                smoke_lines.append("  out: " + tail.replace("\n", "\n       "))
+            chk.add(ok, "smoke.ffprobe_show_frames_v_decode",
+                    f"rc={rc} frames={len(frames)}: {(out + err)[-300:]}")
+        else:
+            reason = "ffprobe.exe not present in this variant's dist directory"
+            smoke_results.append({"name": "ffprobe_show_frames_v_decode", "ok": None,
+                                  "skipped": True, "reason": reason})
+            smoke_lines.append(f"[SKIP] ffprobe_show_frames_v_decode: {reason}")
+    else:
+        reason = "smoke.ts not produced (record_ts_libx264_aac failed); cannot run show_frames smoke"
+        smoke_results.append({"name": "ffprobe_show_frames_v_decode", "ok": None,
+                              "skipped": True, "reason": reason})
+        smoke_lines.append(f"[SKIP] ffprobe_show_frames_v_decode: {reason}")
 
     if smoke_ts.exists():
         ts_bytes = smoke_ts.read_bytes()

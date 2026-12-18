@@ -28,7 +28,7 @@ Workflow 结构：`plan`（`scripts/plan.py` 从 `pins.json`+`whitelist.json` �
 | nv-codec-headers 主线 | tag **`n13.0.19.1`**（SDK 13.0.19；`ffnvcodec.pc` Version `13.0.19.1.2`；NVENC API 13.0；Windows 驱动地板 **570.0**） | `88fee5c37318c991a8762d423530f91681e32e3a` | `a5f838f82e6208505102c2ce257673288846b18092f1f66368340b1338cd93f4` | MIT |
 | nv-codec-headers 实验 | tag **`n12.2.72.0`**（SDK 12.2.72；`ffnvcodec.pc` Version `12.2.72.0`；NVENC API 12.2；Windows 驱动地板 **551.76**） | `c69278340ab1d5559c7d7bf0edf615dc33ddbba7` | `0d06ccc7410671e8ea075f29abb7c1f6c793574d8c768dc1bc96b142797b6628` | MIT |
 | libvpl | **v2.17.0** | `412c5cffe3022d5ebb8a955c3b30afe7bd2e3929` | `deb2641c23f4350f8dbe965be6e424e59fa6696c7b5528ceb9d77a29244cccc4` | MIT |
-| AMF 头文件 | **v1.5.3.0**（sparse `amf/public/include`，仅头文件 612 KB） | `57ee0cfb0e1a08d9041f77435653794c1b012be0` | 头文件快照 `AMF-headers-57ee0cfb.tar.gz` SHA256 `36824a62cd208f1e96a18ce112637a4f11fa763a05c7d25f4dd9733424f36a8b`（清单内） | MIT |
+| AMF 头文件 | **v1.5.3.0**（sparse `amf/public/include`，仅头文件 612 KB） | `57ee0cfb0e1a08d9041f77435653794c1b012be0` | 头文件快照 `AMF-headers-57ee0cfb.tar.gz`：已发布 Release `v9.0.3-clipbeat.1` 实际 SHA256 `b6ec567e31b8813c640bb5079b1780ef564e0a230e46782e61558daccde5b336`（该值为旧非确定性打包产出，含成员 mtime/uid 与 gzip 时间戳）；确定性打包后的新稳定 SHA256 见 `pins.json → sources.amf_headers.archive_sha256`（P2-3 修复，重发版以该值为准） | MIT |
 | zlib | **v1.4** | `99623ef7097352da7993ba614161fd6a311e046e` | `f0d590dd90243a12f551ee13359bf6c634249c55b316fa2b7dbecabe7ae9a904` | Zlib |
 | BtbN 参考 commit | `FFmpeg-Builds/FFmpeg-Builds`（BtbN/FFmpeg-Builds 已重定向） | `0b392d468c422feddf541738819e53fcc5a857c4`（2026-12-14） | —（仅作 x264/libvpl/AMF/zlib 钉版来源记录） | — |
 
@@ -112,7 +112,7 @@ Workflow 结构：`plan`（`scripts/plan.py` 从 `pins.json`+`whitelist.json` �
 
 brief 白名单全部启用；以下为 brief 未列但实测必需/预留的补充（`whitelist.json → additions` 附理由）：
 
-1. **filter `setparams`**（所有变体）：生产硬依赖。`screen-recorder/src/screen_recorder/core/ffmpeg_builder.py:89-90,684` 的 `build_video_filter()` 恒追加 `setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv`；brief 滤镜清单遗漏它，不开则 Tier2/Tier3/libx264 所有非零拷贝录制报 `No such filter: setparams`。
+1. **filter `setparams`**（所有变体）：生产硬依赖。`screen-recorder/src/screen_recorder/core/ffmpeg_builder.py:89-90,707` 的 `build_video_filter()` 恒追加 `setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv`；brief 滤镜清单遗漏它，不开则 Tier2/Tier3/libx264 所有非零拷贝录制报 `No such filter: setparams`。
 2. **encoder `wrapped_avframe`**（所有变体）：`libavformat/nullenc.c:34` null muxer 默认视频编码器为 `AV_CODEC_ID_WRAPPED_AVFRAME`，使 `ffmpeg -f lavfi … -f null -` 不带 `-c:v` 可用；与白名单 decoder `wrapped_avframe` 共用 `wrapped_avframe.o`，零额外代码体积。
 3. **filter `hwupload`、`hwmap`**（AMF/QSV 变体）：brief 点名 `hwupload`；`hwmap` 为 EVAL.md 第 67 行 QSV 零拷贝路径 `hwmap=derive_device=qsv,vpp_qsv=format=nv12` 所需（D3D11 ddagrab 帧映射到 QSV 设备，无 CPU 往返）。
 4. **filter `vpp_qsv`、`scale_qsv`**（QSV 变体，brief 点名）+ **`deinterlace_qsv`**（与 vpp_qsv/scale_qsv 共用 `vf_vpp_qsv.o`，零额外对象体积，补齐 QSV VPP 滤镜族）。

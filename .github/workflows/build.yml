@@ -3,17 +3,23 @@ name: ClipBeat FFmpeg build
 on:
   push:
     branches: [main]
+    tags:
+      - 'v*'
     paths-ignore:
       - '**.md'
   workflow_dispatch:
     inputs:
       publish_release:
-        description: 'Create/update the GitHub Release with built assets'
+        description: 'Create the GitHub Release with built assets (only valid with explicit true)'
         type: boolean
-        default: true
+        default: false
+      allow_clobber:
+        description: 'Allow overwriting assets of an existing Release (dangerous; default false)'
+        type: boolean
+        default: false
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: clipbeat-ffmpeg-build-${{ github.ref }}
@@ -27,7 +33,7 @@ jobs:
       matrix: ${{ steps.plan.outputs.matrix }}
       release_tag: ${{ steps.plan.outputs.release_tag }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       - name: Emit build matrix from pins.json + whitelist.json
         id: plan
         run: python3 scripts/plan.py --matrix >> "$GITHUB_OUTPUT"
@@ -40,10 +46,10 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Set up MSYS2 (MINGW64)
-        uses: msys2/setup-msys2@v2
+        uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2
         with:
           msystem: MINGW64
           update: true
@@ -61,7 +67,7 @@ jobs:
             mingw-w64-x86_64-ninja
 
       - name: Set up runner Python (self-check / report scripts)
-        uses: actions/setup-python@v7
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.12'
 
@@ -79,7 +85,7 @@ jobs:
 
       - name: Upload variant artifacts
         if: always()
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: dist-${{ matrix.variant }}
           path: dist/${{ matrix.variant }}
@@ -90,15 +96,17 @@ jobs:
     needs: [plan, build]
     if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: '3.12'
 
       - name: Download variant artifacts
-        uses: actions/download-artifact@v8
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
           pattern: dist-*
           path: artifacts
@@ -113,7 +121,7 @@ jobs:
         run: python3 scripts/report.py
 
       - name: Upload release assets artifact
-        uses: actions/upload-artifact@v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-assets
           path: |
@@ -121,15 +129,24 @@ jobs:
             release-meta/*
 
       - name: Publish GitHub Release
-        if: ${{ github.event_name == 'push' || inputs.publish_release != false }}
+        if: ${{ (github.event_name == 'workflow_dispatch' && inputs.publish_release == true) || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')) }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ needs.plan.outputs.release_tag }}
+          ALLOW_CLOBBER: ${{ inputs.allow_clobber }}
         run: |
           set -euo pipefail
           TITLE="$(cat release-meta/release-title.txt)"
           if gh release view "$TAG" >/dev/null 2>&1; then
+            if [ "${ALLOW_CLOBBER:-false}" != "true" ]; then
+              echo "::error::Release '$TAG' already exists; refusing to overwrite its assets. Bump pins.json release.tag (e.g. v9.0.3-clipbeat.2) or dispatch with allow_clobber=true."
+              exit 1
+            fi
+            echo "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
+            echo "!!!! WARNING: allow_clobber=true; OVERWRITING EXISTING RELEASE '$TAG' !!!!"
+            echo "!!!! This rewrites published asset hashes and breaks pinned downloads !!!!"
+            echo "!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!"
             gh release upload "$TAG" release-assets/* --clobber
             gh release edit "$TAG" --title "$TITLE" --notes-file release-assets/RELEASE-NOTES.md
           else

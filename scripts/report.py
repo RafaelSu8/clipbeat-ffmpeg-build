@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import datetime
 import difflib
+import gzip
 import hashlib
 import io
 import json
@@ -104,6 +105,68 @@ def make_zip(zip_path: Path, entries: dict):
                 zf.write(path_or_bytes, arcname)
 
 
+def deterministic_tar_gz(out_path: Path, entries: list):
+    """Write a reproducible .tar.gz: sorted members, zeroed metadata, gzip mtime=0."""
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out_path.with_name(out_path.name + ".tmp")
+    with tmp.open("wb") as raw:
+        with gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0) as gz:
+            with tarfile.open(fileobj=gz, mode="w", format=tarfile.GNU_FORMAT) as tf:
+                for arcname, src in sorted(entries, key=lambda e: e[0]):
+                    if isinstance(src, (bytes, bytearray)):
+                        data = bytes(src)
+                        ti = tarfile.TarInfo(arcname)
+                        ti.size = len(data)
+                        ti.mode = 0o644
+                        ti.mtime = 0
+                        ti.uid = 0
+                        ti.gid = 0
+                        ti.uname = ""
+                        ti.gname = ""
+                        tf.addfile(ti, io.BytesIO(data))
+                    else:
+                        p = Path(src)
+                        ti = tarfile.TarInfo(arcname)
+                        ti.size = p.stat().st_size
+                        ti.mode = 0o644
+                        ti.mtime = 0
+                        ti.uid = 0
+                        ti.gid = 0
+                        ti.uname = ""
+                        ti.gname = ""
+                        with p.open("rb") as f:
+                            tf.addfile(ti, f)
+    tmp.replace(out_path)
+
+
+def load_selfcheck(vdir: Path, variant: str, required: bool = True):
+    """Load selfcheck.json and enforce overall_pass is True (hard failure gate)."""
+    p = vdir / "selfcheck.json"
+    sc = json.loads(p.read_text(encoding="utf-8"))
+    if required and sc.get("overall_pass") is not True:
+        failures = sc.get("failures") or []
+        raise SystemExit(
+            f"selfcheck overall_pass is not True for variant {variant!r} ({p}); failures={failures}"
+        )
+    return sc
+
+
+def archive_member_bytes(archive_path: Path, predicate, label: str) -> bytes:
+    with tarfile.open(archive_path, "r:gz") as tf:
+        for m in tf.getmembers():
+            if m.isfile() and predicate(m.name):
+                return tf.extractfile(m).read()
+    raise SystemExit(f"{label} not found in {archive_path}")
+
+
+def top_level_member(archive_path: Path, basename: str) -> bytes:
+    return archive_member_bytes(
+        archive_path,
+        lambda n: len(n.split("/")) == 2 and n.split("/")[1] == basename,
+        f"top-level {basename}",
+    )
+
+
 def norm_buildconf(text: str, variant: str, pins) -> list:
     out = []
     extra = pins["variants"][variant]["extra_version"]
@@ -156,8 +219,7 @@ def main():
 
     selfchecks = {}
     for v in pins["variants"]:
-        sc = json.loads((vdirs[v] / "selfcheck.json").read_text(encoding="utf-8"))
-        selfchecks[v] = sc
+        selfchecks[v] = load_selfcheck(vdirs[v], v)
 
     # ------------------------------------------------------------ toolchain files
     tv_lines, pkg_lines, conf_lines = [], [], []
@@ -244,16 +306,19 @@ def main():
     amf = src["amf_headers"]
     amf_dir = src_cache / "amf"
     amf_tar = src_cache / f"AMF-headers-{amf['commit'][:8]}.tar.gz"
-    if not amf_tar.exists():
+    amf_root = amf_dir / amf["sparse_path"]
+    need_amf_checkout = (not amf_root.is_dir()) or (not (amf_dir / "LICENSE.txt").is_file())
+    if need_amf_checkout:
         if amf_dir.exists():
             shutil.rmtree(amf_dir)
         amf_dir.mkdir(parents=True)
         cmds = [
             ["git", "init", "-q"],
+            ["git", "config", "core.autocrlf", "false"],
             ["git", "remote", "add", "origin", amf["repo"]],
             ["git", "fetch", "-q", "--depth", "1", "--filter=blob:none", "origin", amf["commit"]],
             ["git", "sparse-checkout", "init", "--no-cone"],
-            ["git", "sparse-checkout", "set", f"/{amf['sparse_path']}/"],
+            ["git", "sparse-checkout", "set", f"/{amf['sparse_path']}/", "/LICENSE.txt"],
             ["git", "checkout", "-q", "FETCH_HEAD"],
         ]
         for c in cmds:
@@ -261,9 +326,79 @@ def main():
         head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=amf_dir, check=True, capture_output=True, text=True).stdout.strip()
         if head != amf["commit"]:
             raise SystemExit(f"AMF checkout mismatch: {head}")
-        with tarfile.open(amf_tar, "w:gz") as tf:
-            tf.add(amf_dir / amf["sparse_path"], arcname=f"AMF-headers-{amf['commit'][:8]}/{amf['sparse_path']}")
+    amf_entries = []
+    for p in sorted(amf_root.rglob("*")):
+        if p.is_file():
+            arcname = f"AMF-headers-{amf['commit'][:8]}/{p.relative_to(amf_dir).as_posix()}"
+            amf_entries.append((arcname, p))
+    if not amf_entries:
+        raise SystemExit(f"AMF headers dir is empty: {amf_root}")
+    deterministic_tar_gz(amf_tar, amf_entries)
     amf_sha = sha256_file(amf_tar)
+    expected_amf_sha = amf.get("archive_sha256")
+    if expected_amf_sha and amf_sha != expected_amf_sha:
+        raise SystemExit(
+            f"AMF deterministic archive sha256 mismatch: got {amf_sha}, pins.json has {expected_amf_sha}"
+        )
+
+    # ------------------------------------------------------------ third-party licenses
+    amf_license_path = amf_dir / "LICENSE.txt"
+    if not amf_license_path.is_file():
+        raise SystemExit(f"AMF LICENSE.txt missing at {amf_license_path}")
+    nv_license_main = archive_member_bytes(
+        downloaded["nv_codec_headers_main"],
+        lambda n: n.endswith("/include/ffnvcodec/nvEncodeAPI.h"),
+        "nvEncodeAPI.h",
+    ).decode("utf-8", errors="replace")
+    nv_license_exp = archive_member_bytes(
+        downloaded["nv_codec_headers_exp"],
+        lambda n: n.endswith("/include/ffnvcodec/nvEncodeAPI.h"),
+        "nvEncodeAPI.h",
+    ).decode("utf-8", errors="replace")
+
+    def leading_comment(text: str) -> str:
+        m = re.search(r"/\*.*?\*/", text[:4000], re.S)
+        if not m:
+            raise SystemExit("leading license comment block not found in nvEncodeAPI.h")
+        return m.group(0)
+
+    tp_sections = []
+
+    def add_tp(name, version, lic, source, origin, text):
+        tp_sections.append(
+            f"{'=' * 80}\n"
+            f"Component: {name}\n"
+            f"Version: {version}\n"
+            f"License: {lic}\n"
+            f"Source: {source}\n"
+            f"Extracted from: {origin}\n"
+            f"{'-' * 80}\n"
+            f"{text.strip()}\n"
+        )
+
+    add_tp("Intel oneVPL dispatcher (libvpl)", f"v{src['libvpl']['version']} ({src['libvpl']['commit']})", "MIT",
+           src["libvpl"]["url"], "top-level LICENSE in libvpl source archive",
+           top_level_member(downloaded["libvpl"], "LICENSE").decode("utf-8", errors="replace"))
+    add_tp("zlib", f"v{src['zlib']['version']} ({src['zlib']['commit']})", "Zlib",
+           src["zlib"]["url"], "top-level LICENSE in zlib source archive",
+           top_level_member(downloaded["zlib"], "LICENSE").decode("utf-8", errors="replace"))
+    add_tp("nv-codec-headers (mainline)", f"tag {src['nv_codec_headers_main']['tag']} ({src['nv_codec_headers_main']['commit']})", "MIT",
+           src["nv_codec_headers_main"]["url"], "leading license notice in include/ffnvcodec/nvEncodeAPI.h from source archive",
+           leading_comment(nv_license_main))
+    add_tp("nv-codec-headers (experimental)", f"tag {src['nv_codec_headers_exp']['tag']} ({src['nv_codec_headers_exp']['commit']})", "MIT",
+           src["nv_codec_headers_exp"]["url"], "leading license notice in include/ffnvcodec/nvEncodeAPI.h from source archive",
+           leading_comment(nv_license_exp))
+    add_tp("AMD AMF headers", f"v{amf['version']} ({amf['commit']})", "MIT",
+           amf["repo"], "root LICENSE.txt in pinned AMF sparse checkout",
+           amf_license_path.read_text(encoding="utf-8", errors="replace"))
+    third_party_licenses = (
+        "ClipBeat FFmpeg 9.0.3 trimmed build - THIRD-PARTY LICENSES\n"
+        "==========================================================\n"
+        "This archive contains FFmpeg (GPL-2.0-or-later; see LICENSE.txt) plus the\n"
+        "following statically linked / compile-time third-party components. License\n"
+        "texts are extracted verbatim from the pinned upstream sources (pins.json).\n\n"
+        + "\n".join(tp_sections)
+    ).encode("utf-8")
 
     # ------------------------------------------------------------ NVENC parameter diff
     diff_lines = ["ClipBeat FFmpeg 9.0.3 - NVENC parameter-surface diff: main13 (nv-codec-headers n13.0.19.1) vs exp12 (n12.2.72.0)", ""]
@@ -386,6 +521,10 @@ def main():
                 p = d / rel
                 if p.exists():
                     zf.write(p, f"{v}/{rel}")
+            for pattern in ("dlls-*.txt", "objdump-*.txt", "sections-*.txt"):
+                for p in sorted(d.glob(pattern)):
+                    if p.is_file():
+                        zf.write(p, f"{v}/{p.name}")
 
     # ------------------------------------------------------------ sources manifest
     source_manifest = {
@@ -505,7 +644,9 @@ def main():
         "ClipBeat FFmpeg 9.0.3 trimmed build (T3-A)\n"
         "==========================================\n\n"
         "License: GPL version 2 or later (FFmpeg configured with --enable-gpl --enable-libx264, without --enable-version3).\n"
-        "See LICENSE.txt (GPLv2) in this archive.\n\n"
+        "See LICENSE.txt (GPLv2) in this archive.\n"
+        "Third-party licenses: see THIRD-PARTY-LICENSES.txt in this archive "
+        "(libvpl MIT, zlib Zlib, nv-codec-headers MIT, AMF MIT).\n\n"
         "Corresponding Source (GPLv2):\n"
         f"  Repository: {repo_url}/tree/{tag}\n"
         f"  Release:    {rel_url}\n"
@@ -546,6 +687,7 @@ def main():
         make_zip(OUT / zip_name, {
             exe: (vdirs[variant] / exe, 0o755),
             "LICENSE.txt": (license_txt, 0o644),
+            "THIRD-PARTY-LICENSES.txt": (third_party_licenses, 0o644),
             "README.txt": (readme.encode("utf-8"), 0o644),
             "BUILD-MANIFEST.json": (manifest_bytes, 0o644),
         })
@@ -561,40 +703,29 @@ def main():
 
     # ------------------------------------------------------------ source bundle
     src_bundle = OUT / "clipbeat-ffmpeg-sources-n9.0.3-r1.tar.gz"
-    with tarfile.open(src_bundle, "w:gz") as tf:
-        def add_bytes(arcname, data):
-            ti = tarfile.TarInfo(arcname)
-            ti.size = len(data)
-            ti.mode = 0o644
-            ti.mtime = 0
-            tf.addfile(ti, io.BytesIO(data))
-
-        def add_file(arcname, path: Path):
-            ti = tf.gettarinfo(str(path), arcname=arcname)
-            ti.uid = ti.gid = 0
-            ti.uname = ti.gname = ""
-            ti.mtime = 0
-            with path.open("rb") as f:
-                tf.addfile(ti, f)
-
-        add_file("clipbeat-ffmpeg-sources-n9.0.3-r1/SOURCES/ffmpeg-n9.0.3.tar.gz", downloaded["ffmpeg"])
-        add_file("clipbeat-ffmpeg-sources-n9.0.3-r1/SOURCES/nv-codec-headers-n13.0.19.1.tar.gz", downloaded["nv_codec_headers_main"])
-        add_file("clipbeat-ffmpeg-sources-n9.0.3-r1/SOURCES/nv-codec-headers-n12.2.72.0.tar.gz", downloaded["nv_codec_headers_exp"])
-        add_file("clipbeat-ffmpeg-sources-n9.0.3-r1/SOURCES/x264-0480cb05.tar.gz", downloaded["x264"])
-        add_file("clipbeat-ffmpeg-sources-n9.0.3-r1/SOURCES/libvpl-412c5cff.tar.gz", downloaded["libvpl"])
-        add_file("clipbeat-ffmpeg-sources-n9.0.3-r1/SOURCES/zlib-99623ef7.tar.gz", downloaded["zlib"])
-        add_file(f"clipbeat-ffmpeg-sources-n9.0.3-r1/SOURCES/AMF-headers-{amf['commit'][:8]}.tar.gz", amf_tar)
-        add_bytes("clipbeat-ffmpeg-sources-n9.0.3-r1/SOURCE-MANIFEST.json", (OUT / "SOURCE-MANIFEST.json").read_bytes())
-        add_bytes("clipbeat-ffmpeg-sources-n9.0.3-r1/BUILD-MANIFEST.md", (OUT / "BUILD-MANIFEST.md").read_bytes())
-        add_bytes("clipbeat-ffmpeg-sources-n9.0.3-r1/BUILD-MANIFEST.json", (OUT / "build-manifest.json").read_bytes())
-        add_bytes("clipbeat-ffmpeg-sources-n9.0.3-r1/HARNESS/configure-args.txt", (OUT / "configure-args.txt").read_bytes())
-        add_bytes("clipbeat-ffmpeg-sources-n9.0.3-r1/HARNESS/toolchain-versions.txt", (OUT / "toolchain-versions.txt").read_bytes())
-        for rel in ["pins.json", "whitelist.json", "README.md", "LICENSE", ".gitattributes", ".gitignore",
-                    "scripts/plan.py", "scripts/build.sh", "scripts/selfcheck.py", "scripts/report.py",
-                    ".github/workflows/build.yml"]:
-            p = ROOT / rel
-            if p.exists():
-                add_file(f"clipbeat-ffmpeg-sources-n9.0.3-r1/HARNESS/{rel}", p)
+    bundle_prefix = "clipbeat-ffmpeg-sources-n9.0.3-r1"
+    bundle_entries = [
+        (f"{bundle_prefix}/SOURCES/ffmpeg-n9.0.3.tar.gz", downloaded["ffmpeg"]),
+        (f"{bundle_prefix}/SOURCES/nv-codec-headers-n13.0.19.1.tar.gz", downloaded["nv_codec_headers_main"]),
+        (f"{bundle_prefix}/SOURCES/nv-codec-headers-n12.2.72.0.tar.gz", downloaded["nv_codec_headers_exp"]),
+        (f"{bundle_prefix}/SOURCES/x264-0480cb05.tar.gz", downloaded["x264"]),
+        (f"{bundle_prefix}/SOURCES/libvpl-412c5cff.tar.gz", downloaded["libvpl"]),
+        (f"{bundle_prefix}/SOURCES/zlib-99623ef7.tar.gz", downloaded["zlib"]),
+        (f"{bundle_prefix}/SOURCES/AMF-headers-{amf['commit'][:8]}.tar.gz", amf_tar),
+        (f"{bundle_prefix}/SOURCE-MANIFEST.json", (OUT / "SOURCE-MANIFEST.json").read_bytes()),
+        (f"{bundle_prefix}/BUILD-MANIFEST.md", (OUT / "BUILD-MANIFEST.md").read_bytes()),
+        (f"{bundle_prefix}/BUILD-MANIFEST.json", (OUT / "build-manifest.json").read_bytes()),
+        (f"{bundle_prefix}/HARNESS/configure-args.txt", (OUT / "configure-args.txt").read_bytes()),
+        (f"{bundle_prefix}/HARNESS/toolchain-versions.txt", (OUT / "toolchain-versions.txt").read_bytes()),
+        (f"{bundle_prefix}/HARNESS/toolchain-packages.txt", (OUT / "toolchain-packages.txt").read_bytes()),
+    ]
+    for rel in ["pins.json", "whitelist.json", "README.md", "LICENSE", ".gitattributes", ".gitignore",
+                "scripts/plan.py", "scripts/build.sh", "scripts/selfcheck.py", "scripts/report.py",
+                ".github/workflows/build.yml"]:
+        p = ROOT / rel
+        if p.exists():
+            bundle_entries.append((f"{bundle_prefix}/HARNESS/{rel}", p))
+    deterministic_tar_gz(src_bundle, bundle_entries)
 
     # ------------------------------------------------------------ release notes
     rl = [f"# {title}", "",
@@ -605,7 +736,7 @@ def main():
           "## Assets", "",
           "| asset | variant | contents / purpose |", "| --- | --- | --- |"]
     for zip_name, variant, exe, note in pkg_specs:
-        rl.append(f"| `{zip_name}` | {variant} | {exe} + LICENSE.txt + README.txt + BUILD-MANIFEST.json |")
+        rl.append(f"| `{zip_name}` | {variant} | {exe} + LICENSE.txt + THIRD-PARTY-LICENSES.txt + README.txt + BUILD-MANIFEST.json |")
     rl += [
         "| `ffmpeg-9.0.3-win64-nv13.0.exe` / `ffprobe-9.0.3-win64-nv13.0.exe` | main13 | raw mainline binaries |",
         "| `ffmpeg-9.0.3-win64-nv12.2-experimental.exe` / `ffprobe-9.0.3-win64-nv12.2-experimental.exe` | exp12 | raw experimental binaries (NVENC SDK 12.2 headers) |",

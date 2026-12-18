@@ -32,7 +32,7 @@
       "category": "filter",
       "name": "setparams",
       "when": "always",
-      "reason": "Production hard dependency omitted from the brief list: build_video_filter() always appends setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv (screen-recorder src/screen_recorder/core/ffmpeg_builder.py:89-90,684). Without it every non-zero-copy recording path (Tier2 hwdownload / Tier3 gdigrab / libx264) fails with 'No such filter: setparams'."
+      "reason": "Production hard dependency omitted from the brief list: build_video_filter() always appends setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv (screen-recorder src/screen_recorder/core/ffmpeg_builder.py:89-90,707). Without it every non-zero-copy recording path (Tier2 hwdownload / Tier3 gdigrab / libx264) fails with 'No such filter: setparams'."
     },
     {
       "category": "encoder",

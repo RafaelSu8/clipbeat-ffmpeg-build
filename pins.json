@@ -88,6 +88,9 @@
       "version": "1.5.3.0",
       "repo": "https://github.com/GPUOpen-LibrariesAndSDKs/AMF.git",
       "sparse_path": "amf/public/include",
+      "archive_name": "AMF-headers-57ee0cfb.tar.gz",
+      "archive_sha256": "4e7afc3ae79e740e855981391cd4bcc04fd2a2866b31e52771a9ee4f22722f49",
+      "archive_note": "Stable SHA256 of the deterministic AMF headers archive produced by scripts/report.py (sorted members, mtime=0, uid=gid=0, uname=gname='', gzip mtime=0) from sparse amf/public/include at this pinned commit. report.py hard-fails if the rebuilt archive does not match this value.",
       "note": "Header-only dependency (AMD AMF runtime amfrt64.dll is loaded dynamically by FFmpeg at runtime). Checked out with git partial clone + sparse checkout because the full AMF archive is ~275 MB.",
       "license": "MIT"
     },
