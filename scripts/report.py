@@ -657,7 +657,7 @@ def main():
     for add in wl.get("additions", []):
         if add.get("required_capability"):
             ml.append(f"- {add['category']}: `{add['name']}` — {add['reason']}")
-    ml.append("- Expected stripped-binary size increment: < 0.1 MB (measured sizes in size-report.txt; pending CI verification).")
+    ml.append("- Expected stripped-binary size increment: png/image2pipe < 0.1 MB (v9.0.3-clipbeat.2); rawvideo/pad/setsar expected < 0.1 MB (v9.0.3-clipbeat.3, pending CI measurement); measured sizes in size-report.txt.")
     ml += ["", "## Toolchain (first variant; full list in toolchain-versions.txt / toolchain-packages.txt)", ""]
     for k, val in tool_versions["main13"].items():
         ml.append(f"- {k}: {val}")
@@ -675,6 +675,8 @@ def main():
         "See LICENSE.txt (GPLv2) in this archive.\n"
         "Trim preview capability: bundled ffmpeg.exe includes the png encoder and image2pipe muxer\n"
         "(ClipBeat trim dialog frame extraction).\n"
+        "Window-capture / normalization capabilities (v9.0.3-clipbeat.3): bundled ffmpeg.exe includes the rawvideo demuxer\n"
+        "and the pad/setsar filters (WO-4B WGC named-pipe frames and WO-5 cross-size epoch normalization).\n"
         "Third-party licenses: see THIRD-PARTY-LICENSES.txt in this archive "
         "(libvpl MIT, zlib Zlib, nv-codec-headers MIT, AMF MIT).\n\n"
         "Corresponding Source (GPLv2):\n"
@@ -777,6 +779,8 @@ def main():
         "| `checksums.sha256` | — | SHA256 of all release assets |", "",
         "Trim preview: bundled ffmpeg.exe includes the png encoder and image2pipe muxer for ClipBeat trim dialog frame extraction "
         "(expected size increment < 0.1 MB; measured sizes in size-report.txt).", "",
+        "WO-4A (v9.0.3-clipbeat.3): bundled ffmpeg.exe adds the rawvideo demuxer and pad/setsar filters for WGC named-pipe capture "
+        "and cross-size epoch normalization (expected size increment < 0.1 MB; measured sizes in size-report.txt).", "",
         "## Binaries (stripped, static, zero MinGW runtime DLLs)", "",
         "| variant | ffmpeg.exe | sha256 | ffprobe.exe | sha256 |", "| --- | --- | --- | --- | --- |"]
     for v in pins["variants"]:

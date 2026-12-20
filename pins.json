@@ -10,8 +10,8 @@
     "commit_subject": "Kvazaar fixed 32bit support"
   },
   "release": {
-    "tag": "v9.0.3-clipbeat.2",
-    "name": "ClipBeat FFmpeg 9.0.3 trimmed build (T3-A)"
+    "tag": "v9.0.3-clipbeat.3",
+    "name": "ClipBeat FFmpeg 9.0.3 trimmed build (v9.0.3-clipbeat.3)"
   },
   "sources": {
     "ffmpeg": {

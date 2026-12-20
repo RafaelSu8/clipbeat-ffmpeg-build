@@ -55,6 +55,27 @@
       "reason": "Paired with the png encoder: ClipBeat writes single preview frames to stdout via `-f image2pipe -c:v png pipe:1`. Without the image2pipe muxer that extraction fails and the production package has no fallback (FINAL-REVIEW-TRIM.md P0-1). Expected stripped-binary increment < 0.1 MB; exact size measured by CI."
     },
     {
+      "category": "demuxer",
+      "name": "rawvideo",
+      "when": "always",
+      "required_capability": true,
+      "reason": "WO-4A (EVAL-EIGHT-ITEMS-20261220.md items 7/8): the WGC helper clipbeat-wgc.exe feeds raw frames to FFmpeg through a Windows named pipe, which requires `-f rawvideo` (`--enable-demuxer=rawvideo`). v9.0.3-clipbeat.2 compiled only the rawvideo decoder, not the demuxer. Expected stripped-binary increment < 0.1 MB (unverified; exact size measured by CI)."
+    },
+    {
+      "category": "filter",
+      "name": "pad",
+      "when": "always",
+      "required_capability": true,
+      "reason": "WO-4A (EVAL-EIGHT-ITEMS-20261220.md item 8): cross-size epoch normalization pads smaller frames onto the target canvas with black bars via `pad=W_norm:H_norm:(ow-iw)/2:(oh-ih)/2:black`; missing from v9.0.3-clipbeat.2. Expected stripped-binary increment < 0.1 MB (unverified; exact size measured by CI)."
+    },
+    {
+      "category": "filter",
+      "name": "setsar",
+      "when": "always",
+      "required_capability": true,
+      "reason": "WO-4A (EVAL-EIGHT-ITEMS-20261220.md item 8): after scale+pad normalization, `setsar=1` forces square pixels (SAR 1:1) so cross-size epoch segments share a consistent sample aspect ratio; missing from v9.0.3-clipbeat.2. Expected stripped-binary increment < 0.1 MB (unverified; exact size measured by CI)."
+    },
+    {
       "category": "filter",
       "name": "hwupload",
       "when": "amf_qsv",

@@ -76,7 +76,7 @@ Components that FFmpeg's configure selects implicitly (`ffmpeg` program filters,
 
 ## Release assets
 
-Published on the GitHub Release (next release tag `v9.0.3-clipbeat.2`, which adds the `png` + `image2pipe` trim-preview capabilities; the previously published `v9.0.3-clipbeat.1` release and its asset hashes remain unchanged):
+Published on the GitHub Release (next release tag `v9.0.3-clipbeat.3`, which adds the `rawvideo` demuxer and `pad`/`setsar` filters on top of the `v9.0.3-clipbeat.2` `png` + `image2pipe` trim-preview capabilities; the previously published `v9.0.3-clipbeat.1` and `v9.0.3-clipbeat.2` releases and their asset hashes remain unchanged):
 
 - `clipbeat-ffmpeg-9.0.3-win64-nv13.0.zip` — **production package**: `ffmpeg.exe`, `LICENSE.txt` (GPLv2), `README.txt`, `BUILD-MANIFEST.json`. **No `ffprobe.exe`** (production package excludes it).
 - `clipbeat-ffmpeg-9.0.3-win64-nv12.2-experimental.zip` — experimental NVENC 12.2 build (same config, floor 551.76).

@@ -16,7 +16,9 @@ Verifies:
   * NVENC driver-floor assertion (13.0 -> 570.0, 12.2 -> 551.76) at header and
     binary-string level
   * NVENC parameter dump (-h encoder=h264_nvenc/hevc_nvenc/av1_nvenc)
-  * lavfi smoke tests that mirror the ClipBeat integration-test command shapes
+  * lavfi smoke tests that mirror the ClipBeat integration-test command shapes,
+    plus png/image2pipe preview-frame, rawvideo named-pipe input (WO-4B) and
+    pad/setsar canvas normalization (WO-5) smokes
 Writes selfcheck.json / selfcheck.txt / whitelist-diff.txt / driver-floor.txt /
 smoke.txt / lists/*.txt into dist/<variant>/ and exits non-zero on failure.
 """
@@ -823,6 +825,24 @@ def main():
         smoke_lines.append("  out: " + png_tail.replace("\n", "\n       "))
     chk.add(png_ok, "smoke.png_image2pipe_preview_frame",
             f"rc={png_rc} stdout_bytes={len(png_out)}: {png_tail}")
+
+    # rawvideo demuxer: ClipBeat WGC helper feeds raw frames over a named pipe (WO-4B)
+    rv_w, rv_h, rv_frames = 64, 36, 3
+    rv_frame = bytes((i * 7) & 0xFF for i in range(rv_w * rv_h * 3 // 2))
+    smoke("rawvideo_pipe_nv12_null", [
+        ffmpeg, "-hide_banner", "-loglevel", "error",
+        "-f", "rawvideo", "-pixel_format", "nv12", "-video_size", f"{rv_w}x{rv_h}", "-framerate", "30",
+        "-i", "pipe:0",
+        "-frames:v", str(rv_frames), "-f", "null", "-",
+    ], input_bytes=rv_frame * rv_frames)
+
+    # pad + setsar: ClipBeat cross-size epoch normalization black bars / square pixels (WO-5)
+    smoke("pad_setsar_normalize_canvas", [
+        ffmpeg, "-hide_banner", "-loglevel", "error",
+        "-f", "lavfi", "-i", "testsrc2=size=64x36:rate=10:duration=0.3",
+        "-vf", "scale=64:64:force_original_aspect_ratio=decrease,pad=64:64:(ow-iw)/2:(oh-ih)/2:black,setsar=1",
+        "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", "-f", "null", "-",
+    ])
 
     (dist / "smoke.txt").write_text("\n".join(smoke_lines) + "\n", encoding="utf-8")
     report["smoke"] = smoke_results
