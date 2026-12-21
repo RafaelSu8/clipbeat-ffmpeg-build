@@ -64,7 +64,7 @@ ALLOWED_SYSTEM_DLLS = {
 FORBIDDEN_DLL_PATTERNS = [
     r"^libgcc", r"^libstdc\+\+", r"^libwinpthread", r"^libssp", r"^libgomp",
     r"^libatomic", r"^libquadmath", r"^msys-", r"^cygwin", r"^libiconv",
-    r"^libz", r"^zlib", r"^libx264", r"^libvpl", r"^libmfx", r"^libav",
+    r"^libz", r"^zlib", r"^libx264", r"^libdav1d", r"^libvpl", r"^libmfx", r"^libav",
     r"^libsw", r"^libssl", r"^libcrypto", r"^libbz2", r"^liblzma",
 ]
 
@@ -358,7 +358,7 @@ def main():
         tokens.append(s)
     tok_set = set(tokens)
     required_flags = [
-        "--enable-gpl", "--enable-libx264", "--disable-everything", "--disable-autodetect",
+        "--enable-gpl", "--enable-libx264", "--enable-libdav1d", "--disable-everything", "--disable-autodetect",
         "--enable-ffnvcodec", "--enable-nvenc", "--enable-d3d11va", "--enable-zlib",
         "--enable-swscale", "--enable-swresample", "--enable-indev=" + ",".join(vp["effective_whitelist"]["indev"]),
     ]

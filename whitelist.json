@@ -76,6 +76,13 @@
       "reason": "WO-4A (EVAL-EIGHT-ITEMS-20261220.md item 8): after scale+pad normalization, `setsar=1` forces square pixels (SAR 1:1) so cross-size epoch segments share a consistent sample aspect ratio; missing from v9.0.3-clipbeat.2. Expected stripped-binary increment < 0.1 MB (unverified; exact size measured by CI)."
     },
     {
+      "category": "decoder",
+      "name": "libdav1d",
+      "when": "always",
+      "required_capability": true,
+      "reason": "AV1 preview/filmstrip software decoding (v9.0.3-clipbeat.4, Su decision A): ClipBeat play-and-trim page and filmstrip must render real AV1 frames when hardware AV1 decoding (default/d3d11va/cuda) is unavailable. The native av1 decoder is kept for the hardware path; libdav1d is the software fallback so clean machines no longer stop at the Chinese hint state. Expected stripped-binary increment about 1 MB; exact size measured by CI."
+    },
+    {
       "category": "filter",
       "name": "hwupload",
       "when": "amf_qsv",
@@ -143,7 +150,7 @@
   },
   "forbidden_features": ["version3", "nonfree"],
   "feature_assertions": {
-    "always": ["gpl", "libx264", "d3d11va", "ffnvcodec", "nvenc", "zlib", "swscale", "swresample"],
+    "always": ["gpl", "libx264", "libdav1d", "d3d11va", "ffnvcodec", "nvenc", "zlib", "swscale", "swresample"],
     "amf": ["amf"],
     "qsv": ["libvpl", "libmfx", "qsv"],
     "not_amf": ["amf"],

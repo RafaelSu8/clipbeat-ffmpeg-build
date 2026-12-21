@@ -10,8 +10,8 @@
     "commit_subject": "Kvazaar fixed 32bit support"
   },
   "release": {
-    "tag": "v9.0.3-clipbeat.3",
-    "name": "ClipBeat FFmpeg 9.0.3 trimmed build (v9.0.3-clipbeat.3)"
+    "tag": "v9.0.3-clipbeat.4",
+    "name": "ClipBeat FFmpeg 9.0.3 trimmed build (v9.0.3-clipbeat.4)"
   },
   "sources": {
     "ffmpeg": {
@@ -104,6 +104,18 @@
       "sha256": "f0d590dd90243a12f551ee13359bf6c634249c55b316fa2b7dbecabe7ae9a904",
       "size": 1569285,
       "license": "Zlib"
+    },
+    "dav1d": {
+      "name": "dav1d (AV1 software decoder)",
+      "tag": "1.5.5",
+      "tag_object": "0218c8dd014e7aafe0e96c62a8fcb32eb67b5ac7",
+      "commit": "54706fc6bc0cdecab7e9593974a4039cc038fca7",
+      "commit_date": "2026-07-14T06:39:09Z",
+      "url": "https://code.videolan.org/videolan/dav1d/-/archive/1.5.5/dav1d-1.5.5.tar.gz",
+      "canonical": "https://code.videolan.org/videolan/dav1d.git",
+      "sha256": "76ad07ab121d68407b64a6f50f540c90ca0b066d178bdc9adbea14acf4ce25a9",
+      "size": 1770880,
+      "license": "BSD-2-Clause"
     }
   },
   "variants": {

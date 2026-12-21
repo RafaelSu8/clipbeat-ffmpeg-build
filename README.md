@@ -22,6 +22,7 @@ All variants share the same pinned sources (`pins.json`):
 - **libvpl** `2.17.0`, commit `412c5cffe3022d5ebb8a955c3b30afe7bd2e3929`
 - **AMF headers** `1.5.3.0`, commit `57ee0cfb0e1a08d9041f77435653794c1b012be0` (sparse `amf/public/include`)
 - **zlib** `1.4`, commit `99623ef7097352da7993ba614161fd6a311e046e`
+- **dav1d** `1.5.5` (tag object `0218c8dd014e7aafe0e96c62a8fcb32eb67b5ac7`), commit `54706fc6bc0cdecab7e9593974a4039cc038fca7` (BSD-2-Clause)
 
 License of the binaries: **GPL version 2 or later** (`--enable-gpl --enable-libx264`, `--enable-version3` is not used, `--enable-nonfree` is not used).
 
@@ -35,7 +36,7 @@ License of the binaries: **GPL version 2 or later** (`--enable-gpl --enable-libx
   - additions (AMF/QSV): `hwupload`, `hwmap`, `vpp_amf` (AMF), `vpp_qsv`, `scale_qsv`, `deinterlace_qsv` (QSV)
   - note: the brief's `buffersrc`/`abuffersrc` map to FFmpeg filter names `buffer`/`abuffer`
 - **encoder**: `h264_nvenc`, `hevc_nvenc`, `av1_nvenc`, `h264_amf`, `hevc_amf`, `av1_amf`, `h264_qsv`, `hevc_qsv`, `av1_qsv`, `libx264`, `aac`, `png` (trim dialog preview frame extraction), plus `wrapped_avframe` (null-muxer default video codec; shares `wrapped_avframe.o` with the whitelisted decoder)
-- **decoder**: `wrapped_avframe`, `pcm_s16le`, `rawvideo`, `bmp`, `aac`, `h264`, `hevc`, `av1`
+- **decoder**: `wrapped_avframe`, `pcm_s16le`, `rawvideo`, `bmp`, `aac`, `h264`, `hevc`, `av1`, `libdav1d` (v9.0.3-clipbeat.4 AV1 software decoding; the native `av1` decoder is kept for the hardware path)
 - **demuxer**: `s16le`, `mpegts`, `concat`, `mov` (note: FFmpeg's configure/component name for the raw PCM demuxer is `pcm_s16le`, symbol `ff_pcm_s16le_demuxer`, while its runtime format name is `s16le`; the build enables `pcm_s16le` and the whitelist diff keeps the runtime name `s16le`)
 - **muxer**: `mpegts`, `segment`, `mp4`, `null`, `image2pipe` (pipe raw PNG preview frames for the trim dialog)
 - **protocol**: `file`, `pipe`
@@ -48,6 +49,13 @@ License of the binaries: **GPL version 2 or later** (`--enable-gpl --enable-libx
 - `--enable-encoder=png` and `--enable-muxer=image2pipe` are enabled in `whitelist.json` (`additions` with `required_capability: true`) and flow into FFmpeg configure through `scripts/plan.py`; both are required runtime capabilities for ClipBeat trim dialog frame extraction (`-f image2pipe -c:v png pipe:1`). Missing either capability fails `scripts/selfcheck.py` and blocks `report.py`'s `overall_pass` gate.
 - The `bmp` encoder is intentionally **not** added (minimal increment). `--enable-zlib` was already present, so the expected stripped-binary size increment is **< 0.1 MB** (final size to be measured by CI; see `size-report.txt`).
 
+### AV1 software decoding addition (v9.0.3-clipbeat.4, Su decision A)
+
+- `dav1d` 1.5.5 is pinned in `pins.json` (exact tag object, commit, archive URL, SHA256, size, BSD-2-Clause) and built statically with Meson (MinGW cross file, `--default-library=static`, asm enabled via nasm, tools/tests/examples/docs disabled) into the shared prefix for `pkg-config --static`.
+- `whitelist.json` adds decoder `libdav1d` (`required_capability: true`); it flows into FFmpeg configure via `scripts/plan.py` as `--enable-decoder=libdav1d`, and `scripts/build.sh` enables the external library with `--enable-libdav1d`. The native `av1` decoder is kept for the hardware decode path (`d3d11va`/`cuda`).
+- Purpose: ClipBeat play-and-trim preview frames and filmstrip thumbnails render real AV1 images on machines where hardware AV1 decoding is unavailable, instead of stopping at the Chinese hint state. Expected stripped-binary increment is about **1 MB**; exact sizes are measured by CI in `size-report.txt`.
+- `scripts/selfcheck.py` hard-checks `decoder:libdav1d` in both the configure-generated and runtime decoder lists (`capability.decoder.libdav1d`), plus `--enable-libdav1d` in `-buildconf` and `CONFIG_LIBDAV1D=1` in `config.h`; missing any of these fails the build.
+
 Components that FFmpeg's configure selects implicitly (`ffmpeg` program filters, `mov`/`adts`/`latm` muxers, `ac3` parser, `*_mp4toannexb`/`vp9_superframe` bsfs, `cuda`) are listed with their origin in `whitelist.json` → `transitive_expected`; anything else unexpected fails the self-check. Intentionally excluded items (`scale_d3d11`, `sr_amf`/`frc_amf`, `overlay_qsv`/stack filters, CUDA filters) are listed under `excluded_on_purpose`.
 
 ## Pipeline
@@ -57,8 +65,8 @@ Components that FFmpeg's configure selects implicitly (`ffmpeg` program filters,
 1. **plan** — `scripts/plan.py --matrix` turns `pins.json` + `whitelist.json` into the GitHub Actions matrix (single source of truth; no duplicated version strings).
 2. **build** (matrix, `windows-latest`, MSYS2 MINGW64) — `scripts/build.sh <VARIANT>`:
    - downloads every source archive from its pinned URL and verifies its pinned SHA256 (AMF headers via pinned sparse git checkout);
-   - builds nv-codec-headers, zlib, x264, libvpl (QSV variants, static, `-lstdc++` in `vpl.pc`), installs AMF headers;
-   - configures FFmpeg with `--disable-everything --disable-autodetect --disable-network --enable-gpl --enable-libx264`, the whitelist enables, `--extra-ldexeflags="-static -static-libgcc -static-libstdc++"` and `--extra-version=<variant>`;
+   - builds nv-codec-headers, zlib, x264, dav1d (static, Meson MinGW cross, asm via nasm), libvpl (QSV variants, static, `-lstdc++` in `vpl.pc`), installs AMF headers;
+   - configures FFmpeg with `--disable-everything --disable-autodetect --disable-network --enable-gpl --enable-libx264 --enable-libdav1d`, the whitelist enables, `--extra-ldexeflags="-static -static-libgcc -static-libstdc++"` and `--extra-version=<variant>`;
    - builds `ffmpeg.exe` + `ffprobe.exe`, strips them, records `objdump -p` imports / sections, toolchain versions and `pacman -Q`;
    - runs `scripts/selfcheck.py --variant <VARIANT>`.
 3. **report** — `scripts/report.py` aggregates all variants, computes incremental sizes, produces the NVENC parameter diff (main13 vs exp12), packages release assets and publishes the GitHub Release.
@@ -67,8 +75,8 @@ Components that FFmpeg's configure selects implicitly (`ffmpeg` program filters,
 
 - `ffmpeg -version` contains `9.0.3-<extra_version>`; `-L` shows GPLv2-or-later text; `-buildconf` has the required flags and no `--enable-version3` / `--enable-nonfree`, and its `--enable-*=...` lists equal the whitelist.
 - Runtime lists (`-encoders`, `-decoders`, `-filters`, `-demuxers`, `-muxers`, `-protocols`, `-bsfs`, `-hwaccels`) are cross-checked against the configure-generated lists (`filter_list.c`, `codec_list.c`, `parser_list.c`, `bsf_list.c`, `demuxer_list.c`, `muxer_list.c`, `indev_list.c`, `protocol_list.c`).
-- Whitelist diff: every expected component present; extras must be in `transitive_expected`; unexpected extras fail. Required capabilities (`required_capability: true` in `whitelist.json`, currently encoder `png` + muxer `image2pipe`) are checked in both the configure-generated and runtime lists and fail the self-check if absent.
-- `config.h` / `config_components.h` feature assertions (`gpl`, `libx264`, `d3d11va`, `ffnvcodec`, `nvenc`, `zlib`, `swscale`, `swresample`, `w32threads`, plus `amf` / `libvpl`+`libmfx`+`qsv` per variant; `version3`/`nonfree` forbidden).
+- Whitelist diff: every expected component present; extras must be in `transitive_expected`; unexpected extras fail. Required capabilities (`required_capability: true` in `whitelist.json`, currently encoder `png` + muxer `image2pipe` + demuxer `rawvideo` + filters `pad`/`setsar` + decoder `libdav1d`) are checked in both the configure-generated and runtime lists and fail the self-check if absent.
+- `config.h` / `config_components.h` feature assertions (`gpl`, `libx264`, `libdav1d`, `d3d11va`, `ffnvcodec`, `nvenc`, `zlib`, `swscale`, `swresample`, `w32threads`, plus `amf` / `libvpl`+`libmfx`+`qsv` per variant; `version3`/`nonfree` forbidden).
 - `objdump -p` imports: only Windows system DLLs allowed, MinGW runtime DLL patterns (`libgcc*`, `libstdc++*`, `libwinpthread*`, `libssp*`, `msys-*`, …) rejected; no `.debug*` sections (stripped).
 - Driver-floor assertion: header tag/commit/`ffnvcodec.pc` version/`NVENCAPI_MAJOR.MINOR` must match the pin; both binaries must contain the nvenc requirement format string and the exact floor string (`570.0` for 13.0, `551.76` for 12.2) and must not contain the other floor.
 - `-h encoder=<name>` for every whitelisted encoder, `-h filter=<name>` for every whitelisted filter, and `-h encoder=h264_nvenc|hevc_nvenc|av1_nvenc` parameter dumps (`nvenc-params/*.txt`).
@@ -76,7 +84,7 @@ Components that FFmpeg's configure selects implicitly (`ffmpeg` program filters,
 
 ## Release assets
 
-Published on the GitHub Release (next release tag `v9.0.3-clipbeat.3`, which adds the `rawvideo` demuxer and `pad`/`setsar` filters on top of the `v9.0.3-clipbeat.2` `png` + `image2pipe` trim-preview capabilities; the previously published `v9.0.3-clipbeat.1` and `v9.0.3-clipbeat.2` releases and their asset hashes remain unchanged):
+Published on the GitHub Release (next release tag `v9.0.3-clipbeat.4`, which adds the `libdav1d` AV1 software decoder on top of the `v9.0.3-clipbeat.3` `rawvideo` demuxer and `pad`/`setsar` filters; the previously published `v9.0.3-clipbeat.1`, `v9.0.3-clipbeat.2` and `v9.0.3-clipbeat.3` releases and their asset hashes remain unchanged):
 
 - `clipbeat-ffmpeg-9.0.3-win64-nv13.0.zip` — **production package**: `ffmpeg.exe`, `LICENSE.txt` (GPLv2), `README.txt`, `BUILD-MANIFEST.json`. **No `ffprobe.exe`** (production package excludes it).
 - `clipbeat-ffmpeg-9.0.3-win64-nv12.2-experimental.zip` — experimental NVENC 12.2 build (same config, floor 551.76).
@@ -91,7 +99,7 @@ Published on the GitHub Release (next release tag `v9.0.3-clipbeat.3`, which add
 Because the binaries link `libx264` under `--enable-gpl`, the distributed `ffmpeg.exe`/`ffprobe.exe` are GPL version 2 or later. The Corresponding Source is provided by:
 
 1. this public repository at the release tag (build scripts, whitelist, `pins.json`, configure arguments), and
-2. the `clipbeat-ffmpeg-sources-n9.0.3-r1.tar.gz` release asset containing the exact upstream source archives (FFmpeg `n9.0.3`, x264, nv-codec-headers `n13.0.19.1` + `n12.2.72.0`, libvpl, AMF headers, zlib), the build harness and `SOURCE-MANIFEST.json`.
+2. the `clipbeat-ffmpeg-sources-n9.0.3-r1.tar.gz` release asset containing the exact upstream source archives (FFmpeg `n9.0.3`, x264, nv-codec-headers `n13.0.19.1` + `n12.2.72.0`, libvpl, AMF headers, zlib, dav1d `1.5.5`), the build harness and `SOURCE-MANIFEST.json`.
 
 The production zip bundles `LICENSE.txt` (FFmpeg `COPYING.GPLv2`) and a `README.txt` pointing to the source location.
 

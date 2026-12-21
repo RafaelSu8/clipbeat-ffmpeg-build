@@ -90,6 +90,7 @@ fetch "$FFMPEG_URL" "$FFMPEG_SHA256" "$SRC/ffmpeg.tar.gz"
 fetch "$NVENC_URL" "$NVENC_SHA256" "$SRC/nvcodec.tar.gz"
 fetch "$X264_URL" "$X264_SHA256" "$SRC/x264.tar.gz"
 fetch "$ZLIB_URL" "$ZLIB_SHA256" "$SRC/zlib.tar.gz"
+fetch "$DAV1D_URL" "$DAV1D_SHA256" "$SRC/dav1d.tar.gz"
 if [ "$WITH_QSV" = "1" ]; then
   fetch "$LIBVPL_URL" "$LIBVPL_SHA256" "$SRC/libvpl.tar.gz"
 fi
@@ -102,6 +103,7 @@ printf '%s\n' "${FFMPEG_TAG#n}" > "$SRC/ffmpeg/VERSION"
 extract "$SRC/nvcodec.tar.gz" "$SRC/nvcodec"
 extract "$SRC/x264.tar.gz" "$SRC/x264"
 extract "$SRC/zlib.tar.gz" "$SRC/zlib"
+extract "$SRC/dav1d.tar.gz" "$SRC/dav1d"
 if [ "$WITH_QSV" = "1" ]; then
   extract "$SRC/libvpl.tar.gz" "$SRC/libvpl"
 fi
@@ -153,6 +155,72 @@ log "x264 $X264_COMMIT"
   make -j"$JOBS" && make install ) >"$DIST/log-x264.txt" 2>&1 || fail_log "$DIST/log-x264.txt" 100
 test -f "$PREFIX/lib/pkgconfig/x264.pc" || { echo "missing x264.pc" >&2; ls -R "$PREFIX/lib" >&2 || true; exit 1; }
 cp "$PREFIX/lib/pkgconfig/x264.pc" "$DIST/pkgconfig/x264.pc"
+
+# ---------------------------------------------------------------- dav1d (AV1 software decoder)
+log "dav1d $DAV1D_TAG ($DAV1D_COMMIT)"
+MESON_BIN="$(command -v meson || true)"
+if [ -z "$MESON_BIN" ]; then
+  echo "meson not found in MSYS2 PATH (install mingw-w64-x86_64-meson)" >&2
+  exit 1
+fi
+DAV1D_CC="$(winpath_exe gcc)"
+DAV1D_AR="$(winpath_exe ar)"
+DAV1D_STRIP="$(winpath_exe strip)"
+DAV1D_WINDRES="$(winpath_exe windres 2>/dev/null || true)"
+DAV1D_NASM="$(winpath_exe nasm)"
+DAV1D_CROSS="$WORK/dav1d-cross.meson"
+{
+  echo "[binaries]"
+  echo "c = '$DAV1D_CC'"
+  echo "ar = '$DAV1D_AR'"
+  echo "strip = '$DAV1D_STRIP'"
+  if [ -n "$DAV1D_WINDRES" ]; then echo "windres = '$DAV1D_WINDRES'"; fi
+  echo "nasm = '$DAV1D_NASM'"
+  echo "[properties]"
+  echo "c_link_args = ['-static-libgcc']"
+  echo "[host_machine]"
+  echo "system = 'windows'"
+  echo "cpu_family = 'x86_64'"
+  echo "cpu = 'x86_64'"
+  echo "endian = 'little'"
+} > "$DAV1D_CROSS"
+DAV1D_CROSS_WIN="$(cygpath -m "$DAV1D_CROSS")"
+( cd "$SRC/dav1d" && \
+  "$MESON_BIN" setup build \
+    --cross-file="$DAV1D_CROSS_WIN" \
+    --prefix="$PREFIX_WIN" \
+    --libdir=lib \
+    --includedir=include \
+    --bindir=bin \
+    --default-library=static \
+    --buildtype=release \
+    -Denable_asm=true \
+    -Denable_tools=false \
+    -Denable_tests=false \
+    -Denable_examples=false \
+    -Denable_docs=false && \
+  ninja -C build -j"$JOBS" && \
+  ninja -C build install ) >"$DIST/log-dav1d.txt" 2>&1 || fail_log "$DIST/log-dav1d.txt" 120
+DAV1D_PC="$PREFIX/lib/pkgconfig/dav1d.pc"
+if [ ! -f "$DAV1D_PC" ]; then
+  echo "missing $DAV1D_PC; prefix tree:" >&2
+  find "$PREFIX" -maxdepth 4 >&2 || true
+  exit 1
+fi
+test -f "$PREFIX/lib/libdav1d.a" || { echo "missing $PREFIX/lib/libdav1d.a" >&2; ls -l "$PREFIX/lib" >&2 || true; exit 1; }
+DAV1D_PC_VER="$(sed -n 's/^Version: //p' "$DAV1D_PC" | tr -d '\r')"
+if [ "$DAV1D_PC_VER" != "$DAV1D_TAG" ]; then
+  echo "dav1d.pc version mismatch: got '$DAV1D_PC_VER' expected '$DAV1D_TAG'" >&2
+  exit 1
+fi
+{
+  echo "tag=$DAV1D_TAG"
+  echo "commit=$DAV1D_COMMIT"
+  echo "dav1d_pc_version=$DAV1D_PC_VER"
+  echo "libs=$($PKG_CONFIG_BIN --libs --static dav1d 2>&1 | tr -d '\r')"
+} > "$DIST/dav1d-info.txt"
+cp "$DAV1D_PC" "$DIST/pkgconfig/dav1d.pc"
+ls -l "$PREFIX/lib"/libdav1d* > "$DIST/dav1d-libs.txt" 2>&1 || true
 
 # ---------------------------------------------------------------- libvpl (QSV)
 if [ "$WITH_QSV" = "1" ]; then
@@ -246,6 +314,7 @@ CONF=(
   "--extra-version=$EXTRA_VERSION"
   "--enable-gpl"
   "--enable-libx264"
+  "--enable-libdav1d"
   "--disable-everything"
   "--disable-autodetect"
   "--disable-network"
@@ -351,6 +420,8 @@ fi
   echo "ld=$(x86_64-w64-mingw32-ld --version | head -1 | tr -d '\r')"
   echo "strip=$(x86_64-w64-mingw32-strip --version | head -1 | tr -d '\r')"
   echo "nasm=$(nasm -v | tr -d '\r')"
+  echo "meson=$("$MESON_BIN" --version | head -1 | tr -d '\r')"
+  echo "dav1d=$DAV1D_TAG"
   echo "make=$(make --version | head -1 | tr -d '\r')"
   echo "cmake=$(cmake --version | head -1 | tr -d '\r')"
   echo "ninja=$(ninja --version | tr -d '\r')"

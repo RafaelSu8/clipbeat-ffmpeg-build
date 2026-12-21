@@ -314,7 +314,7 @@ def main():
     (OUT / "LICENSE.txt").write_bytes(license_txt)
 
     downloaded = {"ffmpeg": ff_archive}
-    for key in ("x264", "libvpl", "zlib", "nv_codec_headers_main", "nv_codec_headers_exp"):
+    for key in ("x264", "libvpl", "zlib", "dav1d", "nv_codec_headers_main", "nv_codec_headers_exp"):
         s = src[key]
         downloaded[key] = download(s["url"], src_cache / f"{key}.tar.gz", s["sha256"])
 
@@ -398,6 +398,9 @@ def main():
     add_tp("zlib", f"v{src['zlib']['version']} ({src['zlib']['commit']})", "Zlib",
            src["zlib"]["url"], "top-level LICENSE in zlib source archive",
            top_level_member(downloaded["zlib"], "LICENSE").decode("utf-8", errors="replace"))
+    add_tp("dav1d", f"v{src['dav1d']['tag']} ({src['dav1d']['commit']})", "BSD-2-Clause",
+           src["dav1d"]["url"], "top-level COPYING in dav1d source archive",
+           top_level_member(downloaded["dav1d"], "COPYING").decode("utf-8", errors="replace"))
     add_tp("nv-codec-headers (mainline)", f"tag {src['nv_codec_headers_main']['tag']} ({src['nv_codec_headers_main']['commit']})", "MIT",
            src["nv_codec_headers_main"]["url"], "leading license notice in include/ffnvcodec/nvEncodeAPI.h from source archive",
            leading_comment(nv_license_main))
@@ -540,7 +543,8 @@ def main():
                         "lists/encoders.txt", "lists/decoders.txt", "lists/filters.txt", "lists/demuxers.txt",
                         "lists/muxers.txt", "lists/protocols.txt", "lists/bsfs.txt", "lists/hwaccels.txt",
                         "lists/devices.txt", "pkgconfig/ffnvcodec.pc", "pkgconfig/x264.pc", "pkgconfig/vpl.pc",
-                        "pkgconfig/zlib.pc", "amf-version.txt", "vpl-info.txt"]:
+                        "pkgconfig/zlib.pc", "pkgconfig/dav1d.pc", "amf-version.txt", "vpl-info.txt",
+                        "dav1d-info.txt"]:
                 p = d / rel
                 if p.exists():
                     zf.write(p, f"{v}/{rel}")
@@ -562,6 +566,7 @@ def main():
             "libvpl": {**src["libvpl"], "archive_name": "libvpl-412c5cff.tar.gz"},
             "amf_headers": {**amf, "archive_name": f"AMF-headers-{amf['commit'][:8]}.tar.gz", "archive_sha256": amf_sha},
             "zlib": {**src["zlib"], "archive_name": "zlib-99623ef7.tar.gz"},
+            "dav1d": {**src["dav1d"], "archive_name": f"dav1d-{src['dav1d']['tag']}.tar.gz"},
         },
         "build_harness": {
             "repo": repo_url,
@@ -588,6 +593,7 @@ def main():
             "libvpl": src["libvpl"],
             "amf_headers": {**amf, "archive_sha256": amf_sha},
             "zlib": src["zlib"],
+            "dav1d": src["dav1d"],
         },
         "variants": {},
         "incremental_size": deltas,
@@ -633,6 +639,7 @@ def main():
         ("libvpl", f"v{src['libvpl']['version']}", src["libvpl"]["commit"], src["libvpl"]["sha256"], "MIT"),
         ("AMF headers", f"v{amf['version']} (sparse `{amf['sparse_path']}`)", amf["commit"], amf_sha, "MIT"),
         ("zlib", f"v{src['zlib']['version']}", src["zlib"]["commit"], src["zlib"]["sha256"], "Zlib"),
+        ("dav1d", f"tag `{src['dav1d']['tag']}`", src["dav1d"]["commit"], src["dav1d"]["sha256"], "BSD-2-Clause"),
     ]
     for r in rows:
         ml.append(f"| {r[0]} | {r[1]} | `{r[2]}` | `{r[3]}` | {r[4]} |")
@@ -657,7 +664,7 @@ def main():
     for add in wl.get("additions", []):
         if add.get("required_capability"):
             ml.append(f"- {add['category']}: `{add['name']}` — {add['reason']}")
-    ml.append("- Expected stripped-binary size increment: png/image2pipe < 0.1 MB (v9.0.3-clipbeat.2); rawvideo/pad/setsar expected < 0.1 MB (v9.0.3-clipbeat.3, pending CI measurement); measured sizes in size-report.txt.")
+    ml.append("- Expected stripped-binary size increment: png/image2pipe < 0.1 MB (v9.0.3-clipbeat.2); rawvideo/pad/setsar < 0.1 MB (v9.0.3-clipbeat.3); libdav1d AV1 software decoder about 1 MB (v9.0.3-clipbeat.4); measured sizes in size-report.txt.")
     ml += ["", "## Toolchain (first variant; full list in toolchain-versions.txt / toolchain-packages.txt)", ""]
     for k, val in tool_versions["main13"].items():
         ml.append(f"- {k}: {val}")
@@ -677,8 +684,10 @@ def main():
         "(ClipBeat trim dialog frame extraction).\n"
         "Window-capture / normalization capabilities (v9.0.3-clipbeat.3): bundled ffmpeg.exe includes the rawvideo demuxer\n"
         "and the pad/setsar filters (WO-4B WGC named-pipe frames and WO-5 cross-size epoch normalization).\n"
+        "AV1 software decoding (v9.0.3-clipbeat.4): bundled ffmpeg.exe includes the libdav1d decoder\n"
+        "for AV1 preview frames and filmstrip thumbnails when hardware AV1 decoding is unavailable.\n"
         "Third-party licenses: see THIRD-PARTY-LICENSES.txt in this archive "
-        "(libvpl MIT, zlib Zlib, nv-codec-headers MIT, AMF MIT).\n\n"
+        "(libvpl MIT, zlib Zlib, nv-codec-headers MIT, AMF MIT, x264 GPLv2-or-later, dav1d BSD-2-Clause).\n\n"
         "Corresponding Source (GPLv2):\n"
         f"  Repository: {repo_url}/tree/{tag}\n"
         f"  Release:    {rel_url}\n"
@@ -744,6 +753,7 @@ def main():
         (f"{bundle_prefix}/SOURCES/libvpl-412c5cff.tar.gz", downloaded["libvpl"]),
         (f"{bundle_prefix}/SOURCES/zlib-99623ef7.tar.gz", downloaded["zlib"]),
         (f"{bundle_prefix}/SOURCES/AMF-headers-{amf['commit'][:8]}.tar.gz", amf_tar),
+        (f"{bundle_prefix}/SOURCES/dav1d-{src['dav1d']['tag']}.tar.gz", downloaded["dav1d"]),
         (f"{bundle_prefix}/SOURCE-MANIFEST.json", (OUT / "SOURCE-MANIFEST.json").read_bytes()),
         (f"{bundle_prefix}/BUILD-MANIFEST.md", (OUT / "BUILD-MANIFEST.md").read_bytes()),
         (f"{bundle_prefix}/BUILD-MANIFEST.json", (OUT / "build-manifest.json").read_bytes()),
@@ -781,6 +791,10 @@ def main():
         "(expected size increment < 0.1 MB; measured sizes in size-report.txt).", "",
         "WO-4A (v9.0.3-clipbeat.3): bundled ffmpeg.exe adds the rawvideo demuxer and pad/setsar filters for WGC named-pipe capture "
         "and cross-size epoch normalization (expected size increment < 0.1 MB; measured sizes in size-report.txt).", "",
+        "AV1 software decoding (v9.0.3-clipbeat.4): bundled ffmpeg.exe adds the libdav1d decoder (`--enable-libdav1d` and "
+        "`--enable-decoder=libdav1d`) so the ClipBeat play-and-trim page and filmstrip render real AV1 preview frames when hardware "
+        "AV1 decoding (default/d3d11va/cuda) is unavailable; the native av1 decoder is kept for the hardware path. "
+        "Expected stripped-binary increment about 1 MB; measured sizes in size-report.txt.", "",
         "## Binaries (stripped, static, zero MinGW runtime DLLs)", "",
         "| variant | ffmpeg.exe | sha256 | ffprobe.exe | sha256 |", "| --- | --- | --- | --- | --- |"]
     for v in pins["variants"]:
@@ -809,7 +823,7 @@ def main():
            "## License / Corresponding Source", "",
            "Binaries are **GPL version 2 or later** (FFmpeg `--enable-gpl --enable-libx264`, `--enable-version3` not used). "
            "The complete Corresponding Source is provided in `clipbeat-ffmpeg-sources-n9.0.3-r1.tar.gz` and in the public build repository "
-           f"({repo_url}, tag `{tag}`): exact upstream archives (FFmpeg n9.0.3, x264, nv-codec-headers, libvpl, AMF headers, zlib), "
+           f"({repo_url}, tag `{tag}`): exact upstream archives (FFmpeg n9.0.3, x264, nv-codec-headers, libvpl, AMF headers, zlib, dav1d), "
            "build scripts, whitelist, configure arguments and build manifest.", ""]
     (OUT / "RELEASE-NOTES.md").write_text("\n".join(rl) + "\n", encoding="utf-8")
 
