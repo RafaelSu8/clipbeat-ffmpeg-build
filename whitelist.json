@@ -83,6 +83,90 @@
       "reason": "AV1 preview/filmstrip software decoding (v9.0.3-clipbeat.4, Su decision A): ClipBeat play-and-trim page and filmstrip must render real AV1 frames when hardware AV1 decoding (default/d3d11va/cuda) is unavailable. The native av1 decoder is kept for the hardware path; libdav1d is the software fallback so clean machines no longer stop at the Chinese hint state. Expected stripped-binary increment about 1 MB; exact size measured by CI."
     },
     {
+      "category": "demuxer",
+      "name": "ffmetadata",
+      "when": "always",
+      "required_capability": true,
+      "reason": "WO-FF-1 (#4B chapter marks): ClipBeat remuxes recordings with an ffmetadata input to inject standard MP4 chapters (ffmpeg -i recording -i chapters.txt -map_chapters 1 -f mp4). Requires the ffmetadata demuxer; FFmpeg native pure C, zero new external libraries. Expected stripped-binary increment < 0.1 MB; exact size measured by CI."
+    },
+    {
+      "category": "muxer",
+      "name": "ffmetadata",
+      "when": "always",
+      "required_capability": true,
+      "reason": "WO-FF-1 (#4B chapter marks): writes/round-trips ClipBeat chapter and recording metadata as ffmetadata text (ffmpeg ... -f ffmetadata). Requires the ffmetadata muxer; FFmpeg native pure C, zero new external libraries. Expected stripped-binary increment < 0.1 MB; exact size measured by CI."
+    },
+    {
+      "category": "muxer",
+      "name": "gif",
+      "when": "always",
+      "required_capability": true,
+      "reason": "WO-FF-1 (#9 one-click GIF export): animated GIF container output for the two-pass palettegen/paletteuse export pipeline. Requires the gif muxer; FFmpeg native pure C, zero new external libraries. Expected stripped-binary increment < 0.1 MB; exact size measured by CI."
+    },
+    {
+      "category": "encoder",
+      "name": "gif",
+      "when": "always",
+      "required_capability": true,
+      "reason": "WO-FF-1 (#9 one-click GIF export): GIF video encoder paired with the gif muxer and paletteuse palette mapping. Requires the gif encoder; FFmpeg native pure C (lzwenc.o is part of the gif encoder object list, no extra configure component), zero new external libraries. Expected stripped-binary increment < 0.1 MB; exact size measured by CI."
+    },
+    {
+      "category": "filter",
+      "name": "palettegen",
+      "when": "always",
+      "required_capability": true,
+      "reason": "WO-FF-1 (#9 one-click GIF export): first pass of the two-pass high-quality GIF pipeline generates an optimal 256-color palette. FFmpeg native pure C, zero new external libraries. Expected stripped-binary increment < 0.1 MB; exact size measured by CI."
+    },
+    {
+      "category": "filter",
+      "name": "paletteuse",
+      "when": "always",
+      "required_capability": true,
+      "reason": "WO-FF-1 (#9 one-click GIF export): second pass maps frames onto the palettegen palette for GIF output. FFmpeg native pure C, zero new external libraries. Expected stripped-binary increment < 0.1 MB; exact size measured by CI."
+    },
+    {
+      "category": "filter",
+      "name": "split",
+      "when": "always",
+      "required_capability": true,
+      "reason": "WO-FF-1 (#9 GIF two-pass palette pipeline and #10 vertical blur background): splits one decoded video stream into the palettegen branch and the paletteuse branch (and into background/foreground branches for the 9:16 blur composition). FFmpeg native pure C, zero new external libraries. Expected stripped-binary increment < 0.1 MB; exact size measured by CI."
+    },
+    {
+      "category": "filter",
+      "name": "crop",
+      "when": "always",
+      "required_capability": true,
+      "reason": "WO-FF-1 (#10 vertical blur background): crops the aspect-filled background to the exact 9:16 target canvas (1080x1920). Previously selected only implicitly by the ffmpeg program (ffmpeg_select); now explicitly whitelisted and hard-checked so the export pipeline does not depend on an implicit transitive selection. FFmpeg native pure C, zero new external libraries."
+    },
+    {
+      "category": "filter",
+      "name": "gblur",
+      "when": "always",
+      "required_capability": true,
+      "reason": "WO-FF-1 (#10 vertical blur background): Gaussian blur of the enlarged background layer behind the centered source video. FFmpeg native pure C, zero new external libraries. Expected stripped-binary increment < 0.1 MB; exact size measured by CI."
+    },
+    {
+      "category": "filter",
+      "name": "boxblur",
+      "when": "always",
+      "required_capability": true,
+      "reason": "WO-FF-1 (#10 vertical blur background): fast box blur alternative for the 9:16 blurred background layer (boxblur_filter_deps=gpl, satisfied by the existing --enable-gpl; no new external library). Expected stripped-binary increment < 0.1 MB; exact size measured by CI."
+    },
+    {
+      "category": "filter",
+      "name": "overlay",
+      "when": "always",
+      "required_capability": true,
+      "reason": "WO-FF-1 (#10 vertical blur background): composites the centered source video over the blurred 9:16 background. FFmpeg native pure C, zero new external libraries. Expected stripped-binary increment < 0.1 MB; exact size measured by CI."
+    },
+    {
+      "category": "filter",
+      "name": "amix",
+      "when": "always",
+      "required_capability": true,
+      "reason": "WO-FF-1 (audio post-processing fallback): mixes multiple audio inputs (e.g. system + microphone tracks) as a reserve audio post-processing path. FFmpeg native pure C, zero new external libraries. Expected stripped-binary increment < 0.1 MB; exact size measured by CI."
+    },
+    {
       "category": "filter",
       "name": "hwupload",
       "when": "amf_qsv",
@@ -123,7 +207,6 @@
     "filter": {
       "aformat": "configure ffmpeg_select (ffmpeg program always enables aformat_filter)",
       "atrim": "configure ffmpeg_select",
-      "crop": "configure ffmpeg_select",
       "hflip": "configure ffmpeg_select",
       "rotate": "configure ffmpeg_select",
       "transpose": "configure ffmpeg_select",

@@ -19,6 +19,12 @@ Verifies:
   * lavfi smoke tests that mirror the ClipBeat integration-test command shapes,
     plus png/image2pipe preview-frame, rawvideo named-pipe input (WO-4B) and
     pad/setsar canvas normalization (WO-5) smokes
+  * required capabilities (whitelist.json additions with required_capability:
+    true) are dual-checked in the configure-generated and runtime lists and
+    hard-fail when missing; v9.0.3-clipbeat.5 adds demuxer+muxer ffmetadata,
+    muxer+encoder gif and filters palettegen/paletteuse/split/crop/gblur/
+    boxblur/overlay/amix on top of the existing png/image2pipe/rawvideo/pad/
+    setsar/libdav1d capabilities, keeping all earlier checks strict
 Writes selfcheck.json / selfcheck.txt / whitelist-diff.txt / driver-floor.txt /
 smoke.txt / lists/*.txt into dist/<variant>/ and exits non-zero on failure.
 """

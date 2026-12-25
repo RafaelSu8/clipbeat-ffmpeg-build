@@ -664,7 +664,7 @@ def main():
     for add in wl.get("additions", []):
         if add.get("required_capability"):
             ml.append(f"- {add['category']}: `{add['name']}` — {add['reason']}")
-    ml.append("- Expected stripped-binary size increment: png/image2pipe < 0.1 MB (v9.0.3-clipbeat.2); rawvideo/pad/setsar < 0.1 MB (v9.0.3-clipbeat.3); libdav1d AV1 software decoder about 1 MB (v9.0.3-clipbeat.4); measured sizes in size-report.txt.")
+    ml.append("- Expected stripped-binary size increment: png/image2pipe < 0.1 MB (v9.0.3-clipbeat.2); rawvideo/pad/setsar < 0.1 MB (v9.0.3-clipbeat.3); libdav1d AV1 software decoder about 1 MB (v9.0.3-clipbeat.4); ffmetadata demuxer+muxer, gif muxer+encoder, palettegen/paletteuse/split/crop/gblur/boxblur/overlay/amix filters < 0.6 MB total and zero new external libraries (v9.0.3-clipbeat.5); measured sizes in size-report.txt.")
     ml += ["", "## Toolchain (first variant; full list in toolchain-versions.txt / toolchain-packages.txt)", ""]
     for k, val in tool_versions["main13"].items():
         ml.append(f"- {k}: {val}")
@@ -686,6 +686,10 @@ def main():
         "and the pad/setsar filters (WO-4B WGC named-pipe frames and WO-5 cross-size epoch normalization).\n"
         "AV1 software decoding (v9.0.3-clipbeat.4): bundled ffmpeg.exe includes the libdav1d decoder\n"
         "for AV1 preview frames and filmstrip thumbnails when hardware AV1 decoding is unavailable.\n"
+        "Chapter/GIF/vertical-blur capabilities (v9.0.3-clipbeat.5): bundled ffmpeg.exe adds the ffmetadata demuxer+muxer\n"
+        "(#4B MP4 chapter injection), gif muxer+encoder with palettegen/paletteuse/split filters (#9 two-pass GIF export),\n"
+        "crop/gblur/boxblur/overlay filters (#10 9:16 blurred-background vertical export) and the amix filter (audio post-processing\n"
+        "fallback). Zero new external libraries; license composition unchanged.\n"
         "Third-party licenses: see THIRD-PARTY-LICENSES.txt in this archive "
         "(libvpl MIT, zlib Zlib, nv-codec-headers MIT, AMF MIT, x264 GPLv2-or-later, dav1d BSD-2-Clause).\n\n"
         "Corresponding Source (GPLv2):\n"
@@ -795,6 +799,12 @@ def main():
         "`--enable-decoder=libdav1d`) so the ClipBeat play-and-trim page and filmstrip render real AV1 preview frames when hardware "
         "AV1 decoding (default/d3d11va/cuda) is unavailable; the native av1 decoder is kept for the hardware path. "
         "Expected stripped-binary increment about 1 MB; measured sizes in size-report.txt.", "",
+        "Chapter / GIF / vertical blur (v9.0.3-clipbeat.5): bundled ffmpeg.exe adds the `ffmetadata` demuxer+muxer for standard "
+        "MP4 chapter injection (#4B), the `gif` muxer+encoder and `palettegen`/`paletteuse`/`split` filters for two-pass GIF export "
+        "(#9), the `crop`/`gblur`/`boxblur`/`overlay` filters for the 9:16 blurred-background vertical export (#10), and the `amix` "
+        "audio filter (audio post-processing fallback). Zero new external libraries are introduced and the license composition is "
+        "unchanged (GPL-2.0-or-later binaries; same bundled third-party components). Expected stripped-binary increment < 0.6 MB "
+        "total; measured sizes in size-report.txt.", "",
         "## Binaries (stripped, static, zero MinGW runtime DLLs)", "",
         "| variant | ffmpeg.exe | sha256 | ffprobe.exe | sha256 |", "| --- | --- | --- | --- | --- |"]
     for v in pins["variants"]:
